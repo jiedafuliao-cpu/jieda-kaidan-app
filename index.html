@@ -56,8 +56,17 @@ const qtyChips=id=>`<div class="chips"><span class="mut">快捷数量</span>${QT
 function setQty(id,q){const e=document.getElementById(id);if(e){e.value=q;sheetAmt()}}
 function partySelect(id,cur,kind){const arr=kind==='suppliers'?DB.suppliers:DB.customers;const names=arr.map(c=>c.name);if(cur&&!names.includes(cur))names.unshift(cur);
  return `<select id="${id}" onchange="cartCust=this.value">${opts(names.length?names:[''],cur)}</select><button class="btn w" onclick="addParty('${kind}')">＋新增</button>`}
-function addParty(kind){const name=prompt(kind==='suppliers'?'供应商名':'客户名');if(!name)return;const phone=prompt('电话（可空）')||'';
- DB[kind].push({id:uid(),name,phone});save();cartCust=name;if(curOrder)curOrder.cust=name;render()}
+let partyKind='customers';
+function addParty(kind){partyKind=kind;$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">新增${kind==='suppliers'?'供应商':'客户'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">名称</span><input id="party_name" placeholder="输入名称"></div>
+ <div class="row"><span class="lb">电话</span><input id="party_phone" type="tel" placeholder="可空"></div>
+ <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveParty()">保存</button></div>`;
+ setTimeout(()=>{const e=document.getElementById('party_name');e&&e.focus()},50)}
+function saveParty(){const name=document.getElementById('party_name').value.trim();if(!name)return alert('填名称');
+ const phone=document.getElementById('party_phone').value.trim();
+ if(!DB[partyKind].find(c=>c.name===name))DB[partyKind].push({id:uid(),name,phone});
+ save();cartCust=name;if(curOrder)curOrder.cust=name;closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
 function top(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span class="sp"></span>${extra}</div>`}
@@ -94,7 +103,14 @@ function pick(){const cats=['交易记录',...DB.cats];
  </div></div></div>
  <div class="foot"><span style="font-size:24px">🛒${cart.length?`<sup class="tag">${cart.length}</sup>`:''}</span><span class="amt">${money(cartAmt())}</span><button class="btn" onclick="go('sales')">确认</button></div>`+nav()}
 function filterPick(v){document.querySelectorAll('#plist .pitem').forEach(e=>e.style.display=e.dataset.name.includes(v)?'':'none')}
-function addCat(){const c=prompt('新分类名');if(c){DB.cats.push(c);save();render()}}
+function addCat(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">新增分类</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">分类名</span><input id="cat_name" placeholder="如 新系列"></div>
+ <div class="chips">${['系列','五金','链条','织带','包装','配件'].map(x=>`<span class="chip" onclick="document.getElementById('cat_name').value+=this.textContent">${x}</span>`).join('')}</div>
+ <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveCat()">保存分类</button></div>`;
+ setTimeout(()=>{const e=document.getElementById('cat_name');e&&e.focus()},50)}
+function saveCat(){const c=document.getElementById('cat_name').value.trim();if(!c)return alert('填分类名');
+ if(!DB.cats.includes(c))DB.cats.push(c);save();selCat=c;closeSheet();render();alert('分类已保存：'+c)}
 function qtyRow(lb,id,v,blue){return `<div class="row"><span class="lb" style="${blue?'color:#1677ff':''}">${lb}</span><span style="flex:1"></span><span class="qty"><button onclick="step('${id}',-1)">−</button><input id="${id}" type="number" value="${v}" oninput="sheetAmt()"><button onclick="step('${id}',1)">＋</button></span></div>${qtyChips(id)}`}
 function step(id,d){const e=$('#'+id);e.value=Math.max(0,(parseFloat(e.value)||0)+d);sheetAmt()}
 let editIdx=-1,editProd=null;
@@ -165,7 +181,43 @@ function slipHtml(o){const s=DB.settings,amt=ordAmt(o);
  <p class="mut">订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</p>
  <p style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</p></div>`}
 function docDetail(){const o=curOrder;$('#app').innerHTML=top('销售单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
- <div class="foot" style="overflow:auto"><button class="btn w" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button><button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button><button class="btn g" onclick="alert('已生成采购单草稿')">生成采购单</button><button class="btn" onclick="go('docs')">保存</button></div>`+nav()}
+ <div class="foot" style="overflow:auto"><button class="btn w" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button><button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button><button class="btn g" onclick="alert('已生成采购单草稿')">生成采购单</button><button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button></div>`+nav()}
+function slipCanvas(o){const W=900,rows=o.items.length,H=560+rows*44,sc=2;
+ const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
+ x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.textAlign='center';
+ x.font='bold 34px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,52);
+ x.font='24px sans-serif';x.fillText('销售单',W/2,92);x.textAlign='left';x.font='20px sans-serif';
+ x.fillText('NO.'+o.no,40,132);x.fillText('客户：'+o.cust,40,162);
+ x.textAlign='right';x.fillText('销售日期：'+o.date,W-40,132);x.textAlign='left';
+ const cols=[40,110,330,470,550,650,740,830],heads=['编号','产品','规格','单位','数量','单价','金额','备注'];
+ let y=190;x.font='bold 19px sans-serif';heads.forEach((h,i)=>x.fillText(h,cols[i],y));
+ x.beginPath();x.moveTo(30,y+12);x.lineTo(W-30,y+12);x.stroke();y+=44;x.font='20px sans-serif';
+ o.items.forEach((it,i)=>{const vals=[i+1,it.name,it.spec||'',it.unit,it.qty,it.price,(it.price*it.qty).toFixed(2),it.note||''];
+  vals.forEach((v,j)=>x.fillText(String(v).slice(0,j===1?10:8),cols[j],y));y+=44});
+ const amt=ordAmt(o);x.beginPath();x.moveTo(30,y-28);x.lineTo(W-30,y-28);x.stroke();
+ x.font='bold 22px sans-serif';x.fillText('合计  '+amt.toFixed(2),110,y+8);y+=52;x.font='20px sans-serif';
+ x.fillText('合计金额：'+cnMoney(amt)+'  '+amt.toFixed(2),40,y);y+=40;
+ x.fillText('已收款：'+(o.paid||0).toFixed(2)+'  未收款：'+(amt-o.paid).toFixed(2)+'  收款账户：'+o.account+(o.sk?'  收款单号：'+o.sk:''),40,y);y+=44;
+ const st=DB.settings;if(st.phone)x.fillText('订货电话：'+st.phone,40,y),y+=34;
+ if(st.qq)x.fillText('订货QQ：'+st.qq,40,y),y+=34;
+ if(st.addr)x.fillText('订货地址：'+st.addr,40,y),y+=34;
+ x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-40,y);y+=36;x.fillText('收货人（签字）：',W-40,y);
+ return cv}
+function showSlipImg(url,o){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">销售单图片</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div style="padding:12px;text-align:center"><img src="${url}" style="max-width:100%;border:1px solid #ddd">
+ <p class="mut">长按图片可保存到相册；也可点下面下载/发微信</p></div>
+ <div class="foot" style="bottom:0"><a class="btn" style="flex:1;text-align:center;text-decoration:none" href="${url}" download="销售单-${o.no}.png">下载PNG</a>
+ <button class="btn g" style="flex:1" onclick="shareSlipImage()">发微信/分享</button></div>`}
+function saveSlipImage(){const o=curOrder;const cv=slipCanvas(o);
+ if(cv.toBlob)cv.toBlob(b=>{const url=URL.createObjectURL(b);showSlipImg(url,o);
+  const a=document.createElement('a');a.href=url;a.download='销售单-'+o.no+'.png';document.body.appendChild(a);a.click();a.remove()},'image/png');
+ else showSlipImg(cv.toDataURL('image/png'),o)}
+async function shareSlipImage(){const o=curOrder;const cv=slipCanvas(o);
+ const blob=await new Promise(r=>cv.toBlob?cv.toBlob(r,'image/png'):r(null));
+ if(blob&&navigator.share){const f=new File([blob],'销售单-'+o.no+'.png',{type:'image/png'});
+  if(!navigator.canShare||navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:'销售单'});return}catch(e){if(e.name==='AbortError')return}}}
+ saveSlipImage()}
 function shareDoc(){const o=curOrder;const txt=`${DB.settings.shop}销售单 ${o.no} 客户${o.cust} 金额${money(ordAmt(o))} 已收${money(o.paid)}`;
  if(navigator.share)navigator.share({title:'销售单',text:txt});else{navigator.clipboard&&navigator.clipboard.writeText(txt);alert('单据文字已复制，可粘贴发微信；截图本页可发图片')}}
 function delOrder(){if(confirm('删除这张单？')){DB.orders=DB.orders.filter(x=>x!==curOrder);save();go('docs')}}
@@ -177,15 +229,14 @@ function docs(){const list=DB.orders;
  ${list.map((o,x)=>`<div class="card" onclick="curOrder=DB.orders[${x}];go('docDetail')"><b>${esc(o.cust)}</b> <span class="mut">${docTab?o.ck:o.no}</span> <span class="tag">未打印</span><br><span class="mut">${o.date}</span><div style="display:flex"><b style="flex:1">${money(ordAmt(o))}</b>${ordAmt(o)-o.paid>0?`<span class="red">未收款 ${money(ordAmt(o)-o.paid)}</span>`:'<span class="blue">已收款</span>'}</div></div>`).join('')||'<div class="card mut">还没有单据</div>'}`+nav()}
 function listPage(){const k=listKind,titles={customers:'客户',suppliers:'供应商',products:'产品',returns:'退货'};
  let body='';
- if(k==='products')body=`<div style="display:flex"><div class="cats">${['全部',...DB.cats].map(c=>`<div class="${c===selCat||(c==='全部'&&selCat==='交易记录')?'on':''}" onclick="selCat='${c==='全部'?'交易记录':c}';render()">${c}</div>`).join('')}</div>
-  <div class="plist">${DB.products.filter(p=>selCat==='交易记录'||p.cat===selCat).map(p=>`<div class="pitem">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="price">售价 ¥${p.price}</span><span class="mut">/${p.unit} 库存${p.stock||0}</span></div></div>`).join('')||'<div class="card mut">还没产品，点新增</div>'}</div></div>`;
+ if(k==='products')body=`<div style="display:flex"><div class="cats">${['全部',...DB.cats].map(c=>`<div class="${c===selCat||(c==='全部'&&selCat==='交易记录')?'on':''}" onclick="selCat='${c==='全部'?'交易记录':c}';render()">${c}</div>`).join('')}<div class="blue" onclick="addCat()">＋分类</div></div>
+  <div class="plist"><div class="row"><b style="flex:1">${selCat==='交易记录'?'全部产品':selCat}</b><button class="btn w" onclick="addCat()">＋新增分类</button></div>${DB.products.filter(p=>selCat==='交易记录'||p.cat===selCat).map(p=>`<div class="pitem">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="price">售价 ¥${p.price}</span><span class="mut">/${p.unit} 库存${p.stock||0}</span></div></div>`).join('')||'<div class="card mut">还没产品，点新增</div>'}</div></div>`;
  else if(k==='customers'||k==='suppliers'){const arr=DB[k];body=arr.map(c=>{const debt=k==='customers'?DB.orders.filter(o=>o.cust===c.name).reduce((s,o)=>s+ordAmt(o)-o.paid,0):0;
   return `<div class="row"><b style="flex:1">${esc(c.name)}</b><span class="mut">${esc(c.phone||'')}</span>${debt?`<span class="red">欠款 ${money(debt)}</span>`:''}</div>`}).join('')}
  else body=DB.returns.map(r=>`<div class="row"><span style="flex:1">${esc(r.cust)} ${r.no}</span><b>${money(r.amt)}</b><span class="mut">${r.date}</span></div>`).join('')||'<div class="card mut">还没有退货单</div>';
  $('#app').innerHTML=top(titles[k],'home',`<button onclick="addThing('${k}')">新增</button>`)+body+nav()}
 function addThing(k){if(k==='products')return addProduct();
- const name=prompt(k==='customers'?'客户名':'供应商名');if(!name)return;const phone=prompt('电话（可空）')||'';
- DB[k].push({id:uid(),name,phone});save();render()}
+ addParty(k)}
 function addProduct(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
  <div class="row"><b style="flex:1">新增产品</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
  <div class="row"><span class="lb">产品名称</span><input id="p_name" placeholder="如 双链2个方块"></div>
@@ -197,8 +248,15 @@ function addProduct(){$('#sheet').style.display='block';$('#sheetbox').innerHTML
  <div class="row"><span class="lb">库存数量</span><input id="p_stock" type="number" value="0"></div>
  <div class="row"><span class="lb">产品图片</span><input id="p_img" type="file" accept="image/*" style="text-align:left"></div>
  <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveProduct()">保存产品</button></div>`}
-function addCatForm(){const c=prompt('新分类名');if(!c)return;if(!DB.cats.includes(c))DB.cats.push(c);save();
- const sel=document.getElementById('p_cat');sel.innerHTML=opts(DB.cats,c)}
+function addCatForm(){let r=document.getElementById('newcat_row');
+ if(!r){r=document.createElement('div');r.id='newcat_row';r.className='row';
+  r.innerHTML='<span class="lb">新分类名</span><input id="p_newcat" placeholder="输入后点保存"><button class="btn" onclick="saveCatForm()">保存</button>';
+  document.getElementById('p_cat').closest('.row').after(r)}
+ document.getElementById('p_newcat').focus()}
+function saveCatForm(){const c=document.getElementById('p_newcat').value.trim();if(!c)return alert('填分类名');
+ if(!DB.cats.includes(c))DB.cats.push(c);save();
+ const sel=document.getElementById('p_cat');sel.innerHTML=opts(DB.cats,c);sel.value=c;
+ document.getElementById('newcat_row').remove();alert('分类已保存：'+c)}
 function saveProduct(){const name=document.getElementById('p_name').value.trim();if(!name)return alert('填产品名称');
  const prod={id:uid(),name,price:parseFloat(document.getElementById('p_price').value)||0,unit:document.getElementById('p_unit').value,
  cat:document.getElementById('p_cat').value,spec:document.getElementById('p_spec').value,stock:parseFloat(document.getElementById('p_stock').value)||0,img:''};
