@@ -252,16 +252,22 @@ function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',
  <table><colgroup><col style="width:8%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:13%"><col style="width:11%"><col style="width:13%"><col style="width:10%"></colgroup><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
  ${o.items.map((i,x)=>`<tr><td>${x+1}</td><td>${esc(i.name)}</td><td>${esc(i.spec||'')}</td><td>${i.unit}</td><td>${i.qty}</td><td>${i.price}</td><td>${(i.price*i.qty).toFixed(2)}</td><td>${esc(i.note||'')}</td></tr>`).join('')}
  <tr><td></td><td>合计</td><td></td><td></td><td>${o.items.reduce((a,i)=>a+i.qty,0)}</td><td></td><td>${amt.toFixed(2)}</td><td></td></tr></table>
- <p>送货金额：${amt.toFixed(2)}　合计金额：${cnMoney(amt)} ${amt.toFixed(2)}</p>
- <p>${isP?'付款':'收款'}记录：已${isP?'付':'收'}款：${(o.paid||0).toFixed(2)} 未${isP?'付':'收'}款：${(amt-o.paid).toFixed(2)}<br>上期${isP?'应付':'欠款'}：${cs.priorDebt.toFixed(2)} ＋ 本单未${isP?'付':'收'}：${(amt-o.paid).toFixed(2)} ＝ <b>累计${isP?'应付':'欠款'}：${cs.totalDebt.toFixed(2)}</b><br>该${isP?'供应商':'客户'}累计金额：${cs.totalAmt.toFixed(2)}（共${cs.count}单）</p>
- <table><colgroup><col style="width:22%"><col style="width:20%"><col style="width:20%"><col style="width:16%"><col style="width:22%"></colgroup><tr><th>收款日期</th><th>收款账户</th><th>收款金额</th><th>备注</th><th>收款单号</th></tr>
+ <table style="margin-top:-1px"><colgroup><col style="width:25%"><col style="width:25%"><col style="width:25%"><col style="width:25%"></colgroup>
+ <tr><th>送货金额</th><td>${amt.toFixed(2)}</td><th>合计金额</th><td><b>${amt.toFixed(2)}</b></td></tr>
+ <tr><th>合计大写</th><td colspan="3">${cnMoney(amt)}</td></tr>
+ <tr><th>已${isP?'付':'收'}款</th><td>${(o.paid||0).toFixed(2)}</td><th>未${isP?'付':'收'}款</th><td>${(amt-o.paid).toFixed(2)}</td></tr>
+ <tr><th>上期${isP?'应付':'欠款'}</th><td>${cs.priorDebt.toFixed(2)}</td><th>本单未${isP?'付':'收'}</th><td>${(amt-o.paid).toFixed(2)}</td></tr>
+ <tr><th>累计${isP?'应付':'欠款'}</th><td><b class="red">${cs.totalDebt.toFixed(2)}</b></td><th>累计金额</th><td>${cs.totalAmt.toFixed(2)}（共${cs.count}单）</td></tr></table>
+ <table style="margin-top:10px"><colgroup><col style="width:22%"><col style="width:20%"><col style="width:20%"><col style="width:16%"><col style="width:22%"></colgroup>
+ <tr><th colspan="5" style="text-align:left">${isP?'付款':'收款'}记录</th></tr>
+ <tr><th>${isP?'付款':'收款'}日期</th><th>${isP?'付款':'收款'}账户</th><th>${isP?'付款':'收款'}金额</th><th>备注</th><th>${isP?'付款':'收款'}单号</th></tr>
  <tr><td>${o.date}</td><td>${o.account}</td><td>${(o.paid||0).toFixed(2)}</td><td></td><td>${o.sk||''}</td></tr></table>
  <p class="mut">订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</p>
  <p style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</p></div>`}
 function docDetail(){const o=curOrder,isP=curKind==='purchase';$('#app').innerHTML=top((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
  <div class="foot" style="overflow:auto"><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button></div>`+nav()}
 
-function slipCanvas(o){const isP=curKind==='purchase',W=900,rows=o.items.length,H=760+rows*46,sc=2;
+function slipCanvas(o){const isP=curKind==='purchase',W=900,rows=o.items.length,H=980+rows*46,sc=2;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=1.5;x.textAlign='center';
  x.font='bold 36px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,54);
@@ -278,12 +284,18 @@ function slipCanvas(o){const isP=curKind==='purchase',W=900,rows=o.items.length,
   vals.forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j]));y+=rh});
  const amt=ordAmt(o),totQty=o.items.reduce((a,i)=>a+Number(i.qty||0),0);
  const tot=['','合计','','',totQty,'',amt.toFixed(2),''];
- tot.forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j],true));y+=rh+38;x.font='20px sans-serif';
- x.fillText('送货金额：'+amt.toFixed(2)+'　合计金额：'+cnMoney(amt)+' '+amt.toFixed(2),40,y);y+=38;
- const cs=partyStats(curKind,o.cust,o);
- x.fillText((isP?'付款':'收款')+'记录：已'+(isP?'付':'收')+'款：'+(o.paid||0).toFixed(2)+'　未'+(isP?'付':'收')+'款：'+(amt-o.paid).toFixed(2),40,y);y+=38;
- x.font='bold 20px sans-serif';x.fillText('上期'+(isP?'应付':'欠款')+'：'+cs.priorDebt.toFixed(2)+' ＋ 本单未'+(isP?'付':'收')+'：'+(amt-o.paid).toFixed(2)+' ＝ 累计'+(isP?'应付':'欠款')+'：'+cs.totalDebt.toFixed(2),40,y);y+=36;x.font='20px sans-serif';
- x.fillText('该'+(isP?'供应商':'客户')+'累计金额：'+cs.totalAmt.toFixed(2)+'（共'+cs.count+'单）',40,y);y+=30;
+ tot.forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j],true));y+=rh;
+ const cs=partyStats(curKind,o.cust,o),unpaid=(amt-o.paid).toFixed(2);
+ // 底部汇总表格：收款/上期欠款/累计欠款行列对齐
+ const sc2=[40,245,450,655,860];
+ const srow=(a,b,c,d,boldD)=>{[a,b,c,d].forEach((v,j)=>{if(j%2===0){x.fillStyle='#f2f6ff';x.fillRect(sc2[j],y,sc2[j+1]-sc2[j],rh);x.fillStyle='#111'}cell(v,sc2[j],y,sc2[j+1]-sc2[j],j%2===0||(boldD&&j===3))});y+=rh};
+ srow('送货金额',amt.toFixed(2),'合计金额',amt.toFixed(2),true);
+ x.fillStyle='#f2f6ff';x.fillRect(sc2[0],y,sc2[1]-sc2[0],rh);x.fillStyle='#111';cell('合计大写',sc2[0],y,sc2[1]-sc2[0],true);
+ x.strokeRect(sc2[1],y,sc2[4]-sc2[1],rh);x.font='19px sans-serif';x.textAlign='center';x.fillText(cnMoney(amt),(sc2[1]+sc2[4])/2,y+30);x.textAlign='left';y+=rh;
+ srow('已'+(isP?'付':'收')+'款',(o.paid||0).toFixed(2),'未'+(isP?'付':'收')+'款',unpaid);
+ srow('上期'+(isP?'应付':'欠款'),cs.priorDebt.toFixed(2),'本单未'+(isP?'付':'收'),unpaid);
+ srow('累计'+(isP?'应付':'欠款'),cs.totalDebt.toFixed(2),'累计金额',cs.totalAmt.toFixed(2)+'（共'+cs.count+'单）',true);
+ y+=24;
  // 收款记录表格
  const c2=[40,230,410,590,720,860],h2=['收款日期','收款账户','收款金额','备注','收款单号'];
  h2.forEach((h,i)=>{x.fillStyle='#f2f6ff';x.fillRect(c2[i],y,c2[i+1]-c2[i],rh);x.fillStyle='#111';cell(h,c2[i],y,c2[i+1]-c2[i],true)});y+=rh;
