@@ -31,22 +31,22 @@
 .qty input{width:76px;height:36px;border:1px solid #ddd;border-left:0;border-right:0;text-align:center;font-size:16px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;display:none}.sheet .box{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:14px 14px 0 0;max-height:92vh;overflow:auto;padding-bottom:76px}
 table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:1.5px solid #333;text-align:center;word-break:break-all;vertical-align:middle}th{background:#f2f6ff;font-weight:700}
-.slip{background:#fff;margin:0;width:100vw;min-height:calc(100dvh - 172px);padding:10px 6px;display:flex;flex-direction:column;font-size:clamp(14px,4.2vw,22px);line-height:1.35}
-.slip h2{text-align:center;margin:2px;font-size:clamp(26px,7.5vw,42px);line-height:1.15}.slip h3{text-align:center;margin:0;font-weight:600;font-size:clamp(20px,5.8vw,32px);line-height:1.2}
-.slip table{font-size:clamp(13px,4.1vw,23px)}.slip td,.slip th{padding:clamp(7px,2.4vw,13px) 2px;height:clamp(38px,10.5vw,58px)}
-.slip .meta{display:flex;justify-content:space-between;gap:8px;margin:4px 2px}.slip .footinfo{display:flex;justify-content:space-between;gap:10px;margin-top:auto;padding-top:8px}
+.slip{background:#fff;margin:0;width:100%;height:auto;min-height:0;padding:12px 8px 16px;display:block;font-size:clamp(14px,3.8vw,20px);line-height:1.35}
+.slip h2{text-align:center;margin:2px;font-size:clamp(26px,6.5vw,40px);line-height:1.15}.slip h3{text-align:center;margin:0;font-weight:600;font-size:clamp(19px,5vw,30px);line-height:1.2}
+.slip table{font-size:clamp(13px,3.7vw,21px)}.slip td,.slip th{padding:clamp(7px,2vw,12px) 2px;height:auto}
+.slip .meta{display:flex;justify-content:space-between;gap:8px;margin:6px 2px}.slip .footinfo{display:flex;justify-content:space-between;gap:10px;margin-top:12px;padding-top:0}
 @media (orientation:landscape){
- .slip{min-height:calc(100dvh - 118px);padding:6px 10px;font-size:clamp(14px,3.4vh,24px)}
- .slip h2{font-size:clamp(24px,6.5vh,44px)}.slip h3{font-size:clamp(18px,5vh,34px)}
- .slip table{font-size:clamp(13px,3.6vh,25px)}.slip td,.slip th{padding:0.7vh 3px;height:clamp(30px,7.2vh,58px)}
+ .slip{height:auto;min-height:0;padding:10px 12px 14px;font-size:clamp(14px,2.2vw,20px)}
+ .slip h2{font-size:clamp(26px,4vw,40px)}.slip h3{font-size:clamp(19px,3vw,30px)}
+ .slip table{font-size:clamp(13px,2.1vw,21px)}.slip td,.slip th{padding:8px 3px;height:auto}
 }
 .search{flex:1;border:0;border-radius:16px;padding:8px 14px;font-size:15px;outline:0}
 .card{background:#fff;margin:10px;border-radius:8px;padding:14px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;background:#fff}.chip{border:1px solid #1677ff;color:#1677ff;border-radius:16px;padding:6px 14px;cursor:pointer;font-size:15px;background:#fff}.chip.on{background:#1677ff;color:#fff}select{font-size:16px}.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}.kpi div{background:#fff;border-radius:8px;padding:16px}.kpi b{font-size:22px;display:block;margin-top:6px}
 body.slipfull .top,body.slipfull .foot,body.slipfull .nav{display:none}
-body.slipfull{padding-bottom:0}body.slipfull .slip{height:100dvh;min-height:100dvh}
-body.slipfull .slip{overflow:hidden}body.slipfull .slip table{min-height:0}body.slipfull .slip table:nth-of-type(1){flex:3}body.slipfull .slip table:nth-of-type(2){flex:5}body.slipfull .slip table:nth-of-type(3){flex:3}body.slipfull .meta br,body.slipfull .footinfo br{display:none}body.slipfull .footinfo{font-size:3vh}body.slipfull .footinfo{margin-top:4px;padding-top:2px}body.slipfull .slip td,body.slipfull .slip th{height:auto;padding:2px}
-@media (orientation:landscape){body.slipfull .slip h2{font-size:5.6vh}body.slipfull .slip h3{font-size:4.4vh}body.slipfull .slip{font-size:3.4vh}body.slipfull .slip table{font-size:3.5vh}}
+body.slipfull{padding-bottom:0;background:#fff}body.slipfull .slip{height:auto;min-height:0}
+body.slipfull .slip{overflow:visible}
+
 </style></head><body><div id="app"></div>
 <div class="sheet" id="sheet"><div class="box" id="sheetbox"></div></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -97,7 +97,7 @@ function deleteParty(){const name=editPartyName;if(name==='散')return alert('�
  DB[partyKind]=DB[partyKind].filter(c=>c.name!==name);save();closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
-const APP_VER='v7-20261228';
+const APP_VER='v8-20261228';
 function topBar(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span style="font-size:11px;opacity:.85">${APP_VER}</span><span class="sp"></span>${extra}</div>`}
 function nav(){const n=[['home','买卖','▦'],['data','数据','▥'],['docs','单据','▤'],['me','我的','☺']];
  return `<div class="nav">${n.map(x=>`<div class="${view===x[0]?'on':''}" onclick="go('${x[0]}')">${x[2]}<br>${x[1]}</div>`).join('')}</div>`}
@@ -287,10 +287,10 @@ function exitLand(){if(!document.body.classList.contains('slipfull'))return;
  try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}}
 function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length;
- // 横版铺满：目标1920x1080，行高随行数自动缩放，产品多时高度自动加长
+ // 宽度铺满、高度按内容自然：固定清楚行高，不拉伸到全屏
  const totalRows=rows+2+5+2,headH=216,footH=118,gap=22;
- const rh=Math.max(54,Math.min(88,Math.floor((1080-headH-footH-gap)/totalRows)));
- const H=Math.max(1080,headH+totalRows*rh+gap+footH),sc=1.5;
+ const rh=64;
+ const H=headH+totalRows*rh+gap+footH,sc=1.5;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=2;
  const fs=Math.round(rh*0.44);
@@ -541,6 +541,6 @@ window.addEventListener('online',()=>cloudQueue());
 render();
 if(cloudCfg().apiKey)fb();
 async function forceUpdate(){try{if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}}catch(e){}location.replace(location.pathname+'?v='+Date.now())}
-if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=7').then(r=>r.update()).catch(()=>{})}
+if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=8').then(r=>r.update()).catch(()=>{})}
 </script>
 </body></html>
