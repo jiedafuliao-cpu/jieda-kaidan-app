@@ -34,7 +34,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid 
 .slip{background:#fff;padding:18px 14px;margin:12px}.slip h2{text-align:center;margin:4px}.slip h3{text-align:center;margin:2px;font-weight:500}
 .search{flex:1;border:0;border-radius:16px;padding:8px 14px;font-size:15px;outline:0}
 .card{background:#fff;margin:10px;border-radius:8px;padding:14px}
-.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}.kpi div{background:#fff;border-radius:8px;padding:16px}.kpi b{font-size:22px;display:block;margin-top:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;background:#fff}.chip{border:1px solid #1677ff;color:#1677ff;border-radius:16px;padding:6px 14px;cursor:pointer;font-size:15px;background:#fff}.chip.on{background:#1677ff;color:#fff}select{font-size:16px}.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}.kpi div{background:#fff;border-radius:8px;padding:16px}.kpi b{font-size:22px;display:block;margin-top:6px}
 </style></head><body><div id="app"></div>
 <div class="sheet" id="sheet"><div class="box" id="sheetbox"></div></div>
 <script>
@@ -43,7 +43,22 @@ const money=n=>'¥'+Number(n||0).toFixed(2), today=()=>new Date().toISOString().
 let DB=JSON.parse(localStorage.getItem('jieda_v1')||'null')||{cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'],products:[],customers:[{id:1,name:'散',phone:''}],suppliers:[],orders:[],purchases:[],returns:[],txns:[],settings:{shop:'杰达辅料',phone:'',qq:'',addr:'',maker:''},seq:{XS:0,CK:0,SK:0,CG:0}};
 const save=()=>localStorage.setItem('jieda_v1',JSON.stringify(DB));
 const uid=()=>Date.now()+Math.random();
-let view='home',cart=[],cartCust='散',cartDate=today(),selCat='交易记录',tab=0,curOrder=null,docTab=0;
+let view='home',cart=[],cartCust='散',cartDate=today(),selCat='交易记录',tab=0,curOrder=null,docTab=0,orderMode='sales';
+const UNITS=['个','条','斤','并','打','包','箱','米','卷','套','对','件'];
+const ACCOUNTS=['现金','微信','支付宝','银行','刷卡','其他'];
+const QTYQ=[100,500,1000,2000,5000];
+const SPECS=['','小号','中号','大号','特大','细','粗','加长','加粗','1cm','2cm','3cm','5cm'];
+DB.lastPrice=DB.lastPrice||{};DB.cats=DB.cats&&DB.cats.length?DB.cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'];
+if(!DB.customers.find(c=>c.name==='散'))DB.customers.unshift({id:1,name:'散',phone:''});
+const opts=(arr,cur)=>arr.map(a=>`<option value="${esc(a)}" ${String(a)===String(cur)?'selected':''}>${esc(a)||'无'}</option>`).join('');
+const specOpts=cur=>opts([...new Set([...SPECS,...DB.products.map(x=>x.spec||''),...DB.orders.flatMap(o=>o.items.map(i=>i.spec||''))].filter((v,i,a)=>a.indexOf(v)===i))],cur);
+const qtyChips=id=>`<div class="chips"><span class="mut">快捷数量</span>${QTYQ.map(q=>`<span class="chip" onclick="setQty('${id}',${q})">${q}</span>`).join('')}</div>`;
+function setQty(id,q){const e=document.getElementById(id);if(e){e.value=q;sheetAmt()}}
+function partySelect(id,cur,kind){const arr=kind==='suppliers'?DB.suppliers:DB.customers;const names=arr.map(c=>c.name);if(cur&&!names.includes(cur))names.unshift(cur);
+ return `<select id="${id}" onchange="cartCust=this.value">${opts(names.length?names:[''],cur)}</select><button class="btn w" onclick="addParty('${kind}')">＋新增</button>`}
+function addParty(kind){const name=prompt(kind==='suppliers'?'供应商名':'客户名');if(!name)return;const phone=prompt('电话（可空）')||'';
+ DB[kind].push({id:uid(),name,phone});save();cartCust=name;if(curOrder)curOrder.cust=name;render()}
+
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
 function top(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span class="sp"></span>${extra}</div>`}
 function nav(){const n=[['home','买卖','▦'],['data','数据','▥'],['docs','单据','▤'],['me','我的','☺']];
@@ -52,18 +67,22 @@ function go(v){view=v;tab=0;render();scrollTo(0,0)}
 function render(){({home,sales,pick,newOrder,docs,docDetail,data,me,listPage,stock,expense}[view]||home)()}
 function home(){const c=[['sales','销售','🏷️'],['purchase','采购','🛒'],['customers','客户','👥'],['suppliers','供应商','🏭'],['products','产品','📦'],['stock','库存','🗄️'],['returns','退货','↩️'],['expense','费用收入','💰']];
  $('#app').innerHTML=top('买卖')+`<div class="grid">${c.map(x=>`<div class="cell" onclick="entry('${x[0]}')"><span class="ic">${x[2]}</span>${x[1]}</div>`).join('')}</div>`+nav()}
-function entry(k){if(k==='sales'){cart=[];go('sales')}else if(k==='purchase'){cart=[];cartCust='';go('sales')}else if(k==='stock')go('stock');else if(k==='expense')go('expense');else{view='listPage';listKind=k;render()}}
+function entry(k){if(k==='sales'){orderMode='sales';cart=[];cartCust='散';go('sales')}else if(k==='purchase'){orderMode='purchase';cart=[];cartCust=(DB.suppliers[0]||{}).name||'';go('sales')}else if(k==='stock')go('stock');else if(k==='expense')go('expense');else{view='listPage';listKind=k;render()}}
 let listKind='products';
 function cartAmt(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
-function sales(){$('#app').innerHTML=top('销售','home')+`
- <div class="row"><span class="lb">客户</span><input id="cust" value="${esc(cartCust)}" placeholder="散" onchange="cartCust=this.value"></div>
+function sales(){const isP=orderMode==='purchase';$('#app').innerHTML=top(isP?'采购':'销售','home')+`
+ <div class="row"><span class="lb">${isP?'供应商':'客户'}</span>${partySelect('cust',cartCust,isP?'suppliers':'customers')}</div>
  <div class="row"><span class="lb">日期</span><span class="tag">今日</span><input type="date" value="${cartDate}" onchange="cartDate=this.value"></div>
  <div class="row"><button class="btn w" onclick="alert('客户货号：开单备注里填')">客户货号</button><button class="btn w" onclick="alert('均价='+(cart.length?(cartAmt()/cart.reduce((s,i)=>s+i.qty,0)).toFixed(4):0))">均价</button></div>
  <div class="row"><b>产品列表（${cart.length}）</b><span style="flex:1"></span><span onclick="scan()" style="font-size:24px;cursor:pointer">▦</span><span onclick="aiOrder()" style="cursor:pointer">🤖 AI开单</span><span onclick="go('pick')" style="font-size:34px;color:#1677ff;cursor:pointer">＋</span></div>
  ${cart.map((i,x)=>`<div class="pitem" onclick="editItem(${x})">${thumb(i)}<div style="flex:1"><b>${esc(i.name)}</b><br><span class="mut">单价 ${i.price}</span><br>销售:${i.qty}${i.unit}</div><div style="text-align:right"><b>${money(i.price*i.qty)}</b><br><span class="mut">送货:${i.deliver}${i.unit}</span></div></div>`).join('')||'<div class="card mut">点右上角＋加产品</div>'}
  <div class="foot"><span style="font-size:24px">🛒${cart.length?`<sup class="tag">${cart.length}</sup>`:''}</span><span class="amt">${money(cartAmt())}</span><button class="btn" onclick="confirmCart()">确认</button></div>`+nav()}
 function thumb(i){return i.img?`<img src="${i.img}">`:`<div class="thumb">📦</div>`}
-function scan(){const c=prompt('输入产品名称/货号');if(!c)return;const p=DB.products.find(p=>p.name.includes(c));if(p)addCart(p);else alert('没找到，先去产品里添加')}
+function scan(){if(!DB.products.length)return alert('还没产品，先点＋新增产品');
+ $('#sheet').style.display='block';$('#sheetbox').innerHTML=`<div class="row"><b style="flex:1">选择产品</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">产品</span><select id="scan_p">${DB.products.map(p=>`<option value="${p.id}">${esc(p.name)} ¥${p.price}/${p.unit}</option>`).join('')}</select></div>
+ ${qtyChips('scan_q')}<div class="row"><span class="lb">数量</span><input id="scan_q" type="number" value="1000"></div>
+ <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="const p=DB.products.find(x=>String(x.id)===document.getElementById('scan_p').value);closeSheet();addCart(p,parseFloat(document.getElementById('scan_q').value)||1)">加入</button></div>`}
 function aiOrder(){const t=prompt('说一句，如：双链2个方块 1000条');if(!t)return;const p=DB.products.find(p=>t.includes(p.name.slice(0,3)));const q=parseFloat((t.match(/(\d+(\.\d+)?)/)||[])[1]||1);if(p){addCart(p,q)}else alert('没匹配到产品，先添加产品')}
 function addCart(p,q=1){cart.push({pid:p.id,name:p.name,img:p.img||'',price:p.price,unit:p.unit,spec:'',qty:q,deliver:q,thisDeliver:q,note:''});go('sales')}
 function pick(){const cats=['交易记录',...DB.cats];
@@ -76,22 +95,23 @@ function pick(){const cats=['交易记录',...DB.cats];
  <div class="foot"><span style="font-size:24px">🛒${cart.length?`<sup class="tag">${cart.length}</sup>`:''}</span><span class="amt">${money(cartAmt())}</span><button class="btn" onclick="go('sales')">确认</button></div>`+nav()}
 function filterPick(v){document.querySelectorAll('#plist .pitem').forEach(e=>e.style.display=e.dataset.name.includes(v)?'':'none')}
 function addCat(){const c=prompt('新分类名');if(c){DB.cats.push(c);save();render()}}
-function qtyRow(lb,id,v,blue){return `<div class="row"><span class="lb" style="${blue?'color:#1677ff':''}">${lb}</span><span style="flex:1"></span><span class="qty"><button onclick="step('${id}',-1)">−</button><input id="${id}" type="number" value="${v}" oninput="sheetAmt()"><button onclick="step('${id}',1)">＋</button></span></div>`}
+function qtyRow(lb,id,v,blue){return `<div class="row"><span class="lb" style="${blue?'color:#1677ff':''}">${lb}</span><span style="flex:1"></span><span class="qty"><button onclick="step('${id}',-1)">−</button><input id="${id}" type="number" value="${v}" oninput="sheetAmt()"><button onclick="step('${id}',1)">＋</button></span></div>${qtyChips(id)}`}
 function step(id,d){const e=$('#'+id);e.value=Math.max(0,(parseFloat(e.value)||0)+d);sheetAmt()}
 let editIdx=-1,editProd=null;
-function editNew(pid){editProd=DB.products.find(p=>String(p.id)===String(pid));editIdx=-1;showEdit({name:editProd.name,img:editProd.img,price:editProd.price,unit:editProd.unit,spec:'',qty:1,deliver:0,thisDeliver:1,note:''})}
+function editNew(pid){editProd=DB.products.find(p=>String(p.id)===String(pid));editIdx=-1;const lp=DB.lastPrice[editProd.id];showEdit({name:editProd.name,img:editProd.img,price:lp!=null?lp:editProd.price,lastPrice:lp,unit:editProd.unit,spec:editProd.spec||'',qty:1000,deliver:0,thisDeliver:1000,note:''})}
 function editItem(x){editIdx=x;showEdit(cart[x])}
 function showEdit(i){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
  <div class="pitem">${thumb(i)}<b style="flex:1">${esc(i.name)}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
- <div class="row"><span class="lb">单价</span><input id="e_price" type="number" step="0.01" value="${i.price}" style="color:#ff4d4f;font-size:20px" oninput="sheetAmt()"></div>
- <div class="row"><span class="lb">单位</span><input id="e_unit" value="${esc(i.unit)}"></div>
- <div class="row"><span class="lb">规格型号</span><input id="e_spec" value="${esc(i.spec||'')}" placeholder="＋"></div>
+ <div class="row"><span class="lb">单价</span>${i.lastPrice!=null?`<span class="mut">上次价 ¥${i.lastPrice}</span>`:''}<input id="e_price" type="number" step="0.01" value="${i.price}" style="color:#ff4d4f;font-size:20px" oninput="sheetAmt()"></div>
+ <div class="row"><span class="lb">单位</span><select id="e_unit">${opts([...new Set([i.unit,...UNITS])],i.unit)}</select></div>
+ <div class="row"><span class="lb">规格型号</span><select id="e_spec_sel" onchange="document.getElementById('e_spec').value=this.value">${specOpts(i.spec||'')}</select><input id="e_spec" value="${esc(i.spec||'')}" placeholder="或手动填" style="flex:0 0 90px"></div>
  ${qtyRow('销售数量','e_qty',i.qty)}${qtyRow('送货数量','e_deliver',i.deliver)}${qtyRow('本次送货','e_this',i.thisDeliver,true)}
  <div class="row"><span class="lb">备注</span><input id="e_note" value="${esc(i.note||'')}"></div>
  <div class="foot" style="bottom:0"><span class="amt" id="e_amt"></span><button class="btn g" onclick="saveEdit(false)">保存</button><button class="btn" onclick="saveEdit(true)">保存并返回</button></div>`;sheetAmt()}
 function sheetAmt(){const a=$('#e_amt');if(a)a.textContent=money((parseFloat($('#e_price').value)||0)*(parseFloat($('#e_qty').value)||0))}
 function closeSheet(){$('#sheet').style.display='none'}
 function saveEdit(back){const v={price:parseFloat($('#e_price').value)||0,unit:$('#e_unit').value,spec:$('#e_spec').value,qty:parseFloat($('#e_qty').value)||0,deliver:parseFloat($('#e_deliver').value)||0,thisDeliver:parseFloat($('#e_this').value)||0,note:$('#e_note').value};
+ const pid=editIdx>=0?cart[editIdx].pid:editProd.id;if(pid!=null){DB.lastPrice[pid]=v.price;save()}
  if(editIdx>=0)Object.assign(cart[editIdx],v);else cart.push({pid:editProd.id,name:editProd.name,img:editProd.img||'',...v});
  closeSheet();go(back?'sales':'pick')}
 function confirmCart(){if(!cart.length)return alert('先加产品');curOrder={cust:cartCust||'散',date:cartDate,deliverDate:cartDate,payDate:'',no:no('XS'),items:JSON.parse(JSON.stringify(cart)),fee:0,paid:0,account:'现金',prepay:true,note:''};go('newOrder')}
@@ -99,7 +119,7 @@ function tabsHtml(){return `<div class="tabs">${['基本信息','产品信息','
 function ordAmt(o){return o.items.reduce((s,i)=>s+i.price*i.qty,0)+(o.fee||0)}
 function newOrder(){const o=curOrder;let body='';
  if(tab===0)body=`
-  <div class="row"><span class="lb">客户</span><input value="${esc(o.cust)}" onchange="curOrder.cust=this.value"></div>
+  <div class="row"><span class="lb">${orderMode==='purchase'?'供应商':'客户'}</span><select onchange="curOrder.cust=this.value;cartCust=this.value">${opts([...new Set([o.cust,...(orderMode==='purchase'?DB.suppliers:DB.customers).map(c=>c.name)])],o.cust)}</select><button class="btn w" onclick="addParty('${orderMode==='purchase'?'suppliers':'customers'}')">＋新增</button></div>
   <div class="row"><span class="lb">销售日期</span><span class="tag">今日</span><input type="date" value="${o.date}" onchange="curOrder.date=this.value"></div>
   <div class="row"><span class="lb">送货日期</span><input type="date" value="${o.deliverDate}" onchange="curOrder.deliverDate=this.value"></div>
   <div class="row"><span class="lb">计划收款日期</span><input type="date" value="${o.payDate}" onchange="curOrder.payDate=this.value"></div>
@@ -115,7 +135,8 @@ function newOrder(){const o=curOrder;let body='';
   <div class="row"><span class="lb">使用预收款冲销</span><span style="flex:1"></span><input type="checkbox" ${o.prepay?'checked':''} onchange="curOrder.prepay=this.checked" style="width:22px;height:22px"></div>
   <div class="row"><span class="lb">已收金额</span><span style="flex:1;text-align:right">0.00</span></div>
   <div class="row"><span class="lb blue">本次收款</span><input type="number" step="0.01" value="${o.paid}" style="color:#1677ff;font-size:24px;font-weight:700" onchange="curOrder.paid=parseFloat(this.value)||0"></div>
-  <div class="row"><span class="lb">收款账户</span><select onchange="curOrder.account=this.value">${['现金','微信','支付宝','银行'].map(a=>`<option ${a===o.account?'selected':''}>${a}</option>`).join('')}</select></div>
+  <div class="chips"><span class="mut">收款快捷</span><span class="chip" onclick="curOrder.paid=ordAmt(curOrder);render()">全款</span><span class="chip" onclick="curOrder.paid=Math.round(ordAmt(curOrder)/2*100)/100;render()">一半</span><span class="chip" onclick="curOrder.paid=0;render()">先欠着</span></div>
+  <div class="row"><span class="lb">收款账户</span><select onchange="curOrder.account=this.value">${opts(ACCOUNTS,o.account)}</select></div>
   <div class="row"><span class="lb">收款单号</span><span class="mut" style="flex:1;text-align:right">保存后自动生成</span></div>
   <div class="row"><span class="lb">图片</span><span class="mut" style="flex:1;text-align:right">上传图片</span></div>
   <div class="row"><span class="lb">附件</span><span style="flex:1;text-align:right;font-size:22px">＋</span></div>`;
@@ -165,19 +186,39 @@ function listPage(){const k=listKind,titles={customers:'客户',suppliers:'供�
 function addThing(k){if(k==='products')return addProduct();
  const name=prompt(k==='customers'?'客户名':'供应商名');if(!name)return;const phone=prompt('电话（可空）')||'';
  DB[k].push({id:uid(),name,phone});save();render()}
-function addProduct(){const name=prompt('产品名称');if(!name)return;
- const price=parseFloat(prompt('售价，如 0.87'))||0,unit=prompt('单位：个/条/斤/并','条')||'个';
- const cat=prompt('分类：'+DB.cats.join('、'),DB.cats[0])||DB.cats[0];
- const stock=parseFloat(prompt('库存数量','0'))||0;
- const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
- inp.onchange=()=>{const f=inp.files[0];if(!f){DB.products.push({id:uid(),name,price,unit,cat,stock,img:''});save();render();return}
-  const r=new FileReader();r.onload=()=>{DB.products.push({id:uid(),name,price,unit,cat,stock,img:r.result});save();render()};r.readAsDataURL(f)};
- if(confirm('要加产品图片吗？'))inp.click();else{DB.products.push({id:uid(),name,price,unit,cat,stock,img:''});save();render()}}
+function addProduct(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">新增产品</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">产品名称</span><input id="p_name" placeholder="如 双链2个方块"></div>
+ <div class="row"><span class="lb">分类</span><select id="p_cat">${opts(DB.cats,selCat!=='交易记录'?selCat:DB.cats[0])}</select><button class="btn w" onclick="addCatForm()">＋新分类</button></div>
+ <div class="row"><span class="lb">单位</span><select id="p_unit">${opts(UNITS,'条')}</select></div>
+ <div class="row"><span class="lb">规格型号</span><select id="p_spec_sel" onchange="document.getElementById('p_spec').value=this.value">${specOpts('')}</select><input id="p_spec" placeholder="或手动填" style="flex:0 0 90px"></div>
+ <div class="row"><span class="lb">售价</span><input id="p_price" type="number" step="0.01" placeholder="0.87"></div>
+ ${qtyChips('p_stock')}
+ <div class="row"><span class="lb">库存数量</span><input id="p_stock" type="number" value="0"></div>
+ <div class="row"><span class="lb">产品图片</span><input id="p_img" type="file" accept="image/*" style="text-align:left"></div>
+ <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveProduct()">保存产品</button></div>`}
+function addCatForm(){const c=prompt('新分类名');if(!c)return;if(!DB.cats.includes(c))DB.cats.push(c);save();
+ const sel=document.getElementById('p_cat');sel.innerHTML=opts(DB.cats,c)}
+function saveProduct(){const name=document.getElementById('p_name').value.trim();if(!name)return alert('填产品名称');
+ const prod={id:uid(),name,price:parseFloat(document.getElementById('p_price').value)||0,unit:document.getElementById('p_unit').value,
+ cat:document.getElementById('p_cat').value,spec:document.getElementById('p_spec').value,stock:parseFloat(document.getElementById('p_stock').value)||0,img:''};
+ const f=document.getElementById('p_img').files[0];
+ const done=()=>{DB.products.push(prod);DB.lastPrice[prod.id]=prod.price;save();closeSheet();render()};
+ if(f){const r=new FileReader();r.onload=()=>{prod.img=r.result;done()};r.readAsDataURL(f)}else done()}
 function stock(){$('#app').innerHTML=top('库存','home')+DB.products.map(p=>`<div class="pitem">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="mut">${p.cat}</span></div><b class="${p.stock<=0?'red':''}">${p.stock||0}${p.unit}</b></div>`).join('')+nav()}
 function expense(){$('#app').innerHTML=top('费用收入','home','<button onclick="addTxn()">新增</button>')+
  DB.txns.map(t=>`<div class="row"><span style="flex:1">${esc(t.note)}<br><span class="mut">${t.date}</span></span><b class="${t.kind==='收入'?'blue':'red'}">${t.kind==='收入'?'+':'−'}${money(t.amt)}</b></div>`).join('')+nav()}
-function addTxn(){const kind=confirm('收入点确定，费用点取消')?'收入':'费用';const amt=parseFloat(prompt('金额'))||0;const note=prompt('备注')||kind;
- DB.txns.unshift({id:uid(),date:today(),kind,amt,note});save();render()}
+function addTxn(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">新增费用收入</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">类型</span><select id="t_kind">${opts(['收入','费用'],'收入')}</select></div>
+ <div class="row"><span class="lb">类别</span><select id="t_cat">${opts(['销售收款','运费','房租','人工','进货','水电','其他'],'其他')}</select></div>
+ <div class="row"><span class="lb">账户</span><select id="t_acc">${opts(ACCOUNTS,'现金')}</select></div>
+ <div class="row"><span class="lb">金额</span><input id="t_amt" type="number" step="0.01"></div>
+ <div class="row"><span class="lb">备注</span><input id="t_note" placeholder="可空"></div>
+ <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveTxn()">保存</button></div>`}
+function saveTxn(){const kind=document.getElementById('t_kind').value,amt=parseFloat(document.getElementById('t_amt').value)||0;
+ const note=document.getElementById('t_note').value||document.getElementById('t_cat').value+'·'+document.getElementById('t_acc').value;
+ DB.txns.unshift({id:uid(),date:today(),kind,amt,note});save();closeSheet();render()}
 function data(){const sales=DB.orders.reduce((s,o)=>s+ordAmt(o),0),paid=DB.orders.reduce((s,o)=>s+(o.paid||0),0);
  const todaySales=DB.orders.filter(o=>o.date===today()).reduce((s,o)=>s+ordAmt(o),0);
  $('#app').innerHTML=top('数据')+`<div class="kpi"><div>今日销售<b>${money(todaySales)}</b></div><div>累计销售<b>${money(sales)}</b></div>
