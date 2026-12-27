@@ -247,7 +247,7 @@ function cnMoney(n){const d='零壹贰叁肆伍陆柒捌玖',u=['','拾','佰','
  parts.reverse().forEach((p,pi)=>{let t='';String(p).padStart(4,'0').split('').forEach((c,i)=>{if(c!=='0')t+=d[c]+u[3-i];else if(t&&!t.endsWith('零'))t+='零'});s+=t.replace(/零$/,'')+U[parts.length-1-pi]});
  s+='元';if(!dec)s+='整';else{if(dec>=10)s+=d[Math.floor(dec/10)]+'角';if(dec%10)s+=d[dec%10]+'分'}return s}
 function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',cs=partyStats(curKind,o.cust,o);
- return `<div class="slip"><h2>${esc(s.shop)}</h2><h3>${isP?'采购单':'销售单'}</h3>
+ return `<div class="slip" style="position:relative">${s.qr?`<img src="${s.qr}" style="position:absolute;right:10px;top:10px;width:76px;height:76px;object-fit:contain">`:''}<h2>${esc(s.shop)}</h2><h3>${isP?'采购单':'销售单'}</h3>
  <div style="display:flex;justify-content:space-between"><span>NO.${o.no}<br>${isP?'供应商':'客户'}：${esc(o.cust)}</span><span>${isP?'采购':'销售'}日期：${o.date}</span></div>
  <table><colgroup><col style="width:8%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:13%"><col style="width:11%"><col style="width:13%"><col style="width:10%"></colgroup><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
  ${o.items.map((i,x)=>`<tr><td>${x+1}</td><td>${esc(i.name)}</td><td>${esc(i.spec||'')}</td><td>${i.unit}</td><td>${i.qty}</td><td>${i.price}</td><td>${(i.price*i.qty).toFixed(2)}</td><td>${esc(i.note||'')}</td></tr>`).join('')}
@@ -270,6 +270,7 @@ function docDetail(){const o=curOrder,isP=curKind==='purchase';$('#app').innerHT
 function slipCanvas(o){const isP=curKind==='purchase',W=1080,rows=o.items.length,rh=64,H=250+(rows+2)*rh+5*rh+24+2*rh+170,sc=2;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=1.5;x.textAlign='center';
+ if(DB.settings.qr){const qi=new Image();qi.src=DB.settings.qr;if(qi.complete&&qi.naturalWidth)x.drawImage(qi,W-150,16,122,122)}
  x.font='bold 52px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,66);
  x.font='38px sans-serif';x.fillText(isP?'采购单':'销售单',W/2,122);x.font='28px sans-serif';
  x.textAlign='left';x.fillText('NO.'+o.no,28,172);x.fillText((isP?'供应商：':'客户：')+o.cust,28,214);
@@ -427,8 +428,9 @@ function data(){const sales=DB.orders.reduce((s,o)=>s+ordAmt(o),0),paid=DB.order
  $('#app').innerHTML=top('数据')+`<div class="kpi"><div>今日销售<b>${money(todaySales)}</b></div><div>累计销售<b>${money(sales)}</b></div>
  <div>已收款<b>${money(paid)}</b></div><div>未收款<b class="red">${money(sales-paid)}</b></div>
  <div>产品数<b>${DB.products.length}</b></div><div>单据数<b>${DB.orders.length+DB.purchases.length}</b></div></div>`+nav()}
+function qrUp(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{DB.settings.qr=r.result;save();render()};r.readAsDataURL(f)}
 function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerHTML=top('我的')+`
- ${[['shop','店铺名'],['phone','订货电话'],['qq','订货QQ'],['addr','订货地址'],['maker','制单人']].map(x=>`<div class="row"><span class="lb">${x[1]}</span><input value="${esc(s[x[0]])}" onchange="DB.settings.${x[0]}=this.value;save()"></div>`).join('')}
+ ${[['shop','店铺名'],['phone','订货电话'],['qq','订货QQ'],['addr','订货地址'],['maker','制单人']].map(x=>`<div class="row"><span class="lb">${x[1]}</span><input value="${esc(s[x[0]])}" onchange="DB.settings.${x[0]}=this.value;save()"></div>`).join('')}<div class="row"><span class="lb">单据二维码</span>${s.qr?`<img src="${s.qr}" style="width:56px;height:56px;object-fit:contain">`:''}<label style="color:#1677ff">上传<input type="file" accept="image/*" style="display:none" onchange="qrUp(this)"></label></div>
  <div class="card"><b>💾 备份（不用账号，立刻能用）</b><div class="mut" style="margin:8px 0">导出一个备份文件存到微信/电脑，删了软件、换手机都能导入恢复。建议每周导一次。</div>
  <div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="exportBackup()">导出备份</button><button class="btn w" style="flex:1" onclick="document.getElementById('impFile').click()">导入备份</button></div>
  <input type="file" id="impFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)"></div>
