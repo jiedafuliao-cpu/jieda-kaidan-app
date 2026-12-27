@@ -30,7 +30,7 @@
 .qty{display:flex;align-items:center;gap:0}.qty button{width:36px;height:36px;border:1px solid #ddd;background:#fff;font-size:18px}
 .qty input{width:76px;height:36px;border:1px solid #ddd;border-left:0;border-right:0;text-align:center;font-size:16px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;display:none}.sheet .box{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:14px 14px 0 0;max-height:92vh;overflow:auto;padding-bottom:76px}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #333;padding:6px 4px;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}td,th{border:1px solid #333;padding:6px 2px;text-align:center;word-break:break-all;vertical-align:middle}th{background:#f2f6ff;font-weight:700}.slip{overflow-x:auto}.slip table{min-width:340px}
 .slip{background:#fff;padding:18px 14px;margin:12px}.slip h2{text-align:center;margin:4px}.slip h3{text-align:center;margin:2px;font-weight:500}
 .search{flex:1;border:0;border-radius:16px;padding:8px 14px;font-size:15px;outline:0}
 .card{background:#fff;margin:10px;border-radius:8px;padding:14px}
@@ -249,41 +249,50 @@ function cnMoney(n){const d='零壹贰叁肆伍陆柒捌玖',u=['','拾','佰','
 function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',cs=partyStats(curKind,o.cust,o);
  return `<div class="slip"><h2>${esc(s.shop)}</h2><h3>${isP?'采购单':'销售单'}</h3>
  <div style="display:flex;justify-content:space-between"><span>NO.${o.no}<br>${isP?'供应商':'客户'}：${esc(o.cust)}</span><span>${isP?'采购':'销售'}日期：${o.date}</span></div>
- <table><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
+ <table><colgroup><col style="width:8%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:13%"><col style="width:11%"><col style="width:13%"><col style="width:10%"></colgroup><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
  ${o.items.map((i,x)=>`<tr><td>${x+1}</td><td>${esc(i.name)}</td><td>${esc(i.spec||'')}</td><td>${i.unit}</td><td>${i.qty}</td><td>${i.price}</td><td>${(i.price*i.qty).toFixed(2)}</td><td>${esc(i.note||'')}</td></tr>`).join('')}
  <tr><td></td><td>合计</td><td></td><td></td><td>${o.items.reduce((a,i)=>a+i.qty,0)}</td><td></td><td>${amt.toFixed(2)}</td><td></td></tr></table>
  <p>送货金额：${amt.toFixed(2)}　合计金额：${cnMoney(amt)} ${amt.toFixed(2)}</p>
  <p>${isP?'付款':'收款'}记录：已${isP?'付':'收'}款：${(o.paid||0).toFixed(2)} 未${isP?'付':'收'}款：${(amt-o.paid).toFixed(2)}<br>上期${isP?'应付':'欠款'}：${cs.priorDebt.toFixed(2)} ＋ 本单未${isP?'付':'收'}：${(amt-o.paid).toFixed(2)} ＝ <b>累计${isP?'应付':'欠款'}：${cs.totalDebt.toFixed(2)}</b><br>该${isP?'供应商':'客户'}累计金额：${cs.totalAmt.toFixed(2)}（共${cs.count}单）</p>
- <table><tr><th>收款日期</th><th>收款账户</th><th>收款金额</th><th>备注</th><th>收款单号</th></tr>
+ <table><colgroup><col style="width:22%"><col style="width:20%"><col style="width:20%"><col style="width:16%"><col style="width:22%"></colgroup><tr><th>收款日期</th><th>收款账户</th><th>收款金额</th><th>备注</th><th>收款单号</th></tr>
  <tr><td>${o.date}</td><td>${o.account}</td><td>${(o.paid||0).toFixed(2)}</td><td></td><td>${o.sk||''}</td></tr></table>
  <p class="mut">订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</p>
  <p style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</p></div>`}
 function docDetail(){const o=curOrder,isP=curKind==='purchase';$('#app').innerHTML=top((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
  <div class="foot" style="overflow:auto"><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button></div>`+nav()}
 
-function slipCanvas(o){const W=900,rows=o.items.length,H=640+rows*44,sc=2;
+function slipCanvas(o){const isP=curKind==='purchase',W=900,rows=o.items.length,H=760+rows*46,sc=2;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
- x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.textAlign='center';
- x.font='bold 34px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,52);
- x.font='24px sans-serif';x.fillText('销售单',W/2,92);x.textAlign='left';x.font='20px sans-serif';
- x.fillText('NO.'+o.no,40,132);x.fillText('客户：'+o.cust,40,162);
- x.textAlign='right';x.fillText('销售日期：'+o.date,W-40,132);x.textAlign='left';
- const cols=[40,110,330,470,550,650,740,830],heads=['编号','产品','规格','单位','数量','单价','金额','备注'];
- let y=190;x.font='bold 19px sans-serif';heads.forEach((h,i)=>x.fillText(h,cols[i],y));
- x.beginPath();x.moveTo(30,y+12);x.lineTo(W-30,y+12);x.stroke();y+=44;x.font='20px sans-serif';
+ x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=1.5;x.textAlign='center';
+ x.font='bold 36px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,54);
+ x.font='26px sans-serif';x.fillText(isP?'采购单':'销售单',W/2,94);x.font='20px sans-serif';
+ x.textAlign='left';x.fillText('NO.'+o.no,40,134);x.fillText((isP?'供应商：':'客户：')+o.cust,40,166);
+ x.textAlign='right';x.fillText((isP?'采购日期：':'销售日期：')+o.date,W-40,134);x.textAlign='left';
+ // 产品表格：完整边框格子
+ const cols=[40,105,300,425,500,600,690,790,860],heads=['编号','产品','规格型号','单位','总数量','单价','金额','备注'];
+ let y=186;const rh=46;
+ const cell=(txt,cx,cy,w,bold)=>{x.strokeRect(cx,cy,w,rh);x.font=(bold?'bold ':'')+'19px sans-serif';x.textAlign='center';
+  let t=String(txt??'');while(t.length>1&&x.measureText(t).width>w-8)t=t.slice(0,-1);x.fillText(t,cx+w/2,cy+30);x.textAlign='left'};
+ heads.forEach((h,i)=>{x.fillStyle='#f2f6ff';x.fillRect(cols[i],y,cols[i+1]-cols[i],rh);x.fillStyle='#111';cell(h,cols[i],y,cols[i+1]-cols[i],true)});y+=rh;
  o.items.forEach((it,i)=>{const vals=[i+1,it.name,it.spec||'',it.unit,it.qty,it.price,(it.price*it.qty).toFixed(2),it.note||''];
-  vals.forEach((v,j)=>x.fillText(String(v).slice(0,j===1?10:8),cols[j],y));y+=44});
- const amt=ordAmt(o);x.beginPath();x.moveTo(30,y-28);x.lineTo(W-30,y-28);x.stroke();
- x.font='bold 22px sans-serif';x.fillText('合计  '+amt.toFixed(2),110,y+8);y+=52;x.font='20px sans-serif';
- x.fillText('合计金额：'+cnMoney(amt)+'  '+amt.toFixed(2),40,y);y+=40;
- x.fillText('已收款：'+(o.paid||0).toFixed(2)+'  未收款：'+(amt-o.paid).toFixed(2)+'  收款账户：'+o.account+(o.sk?'  收款单号：'+o.sk:''),40,y);y+=40;
- const cs=custStats(o.cust,o);x.font='bold 21px sans-serif';
- x.fillText('上期欠款：'+cs.priorDebt.toFixed(2)+' + 本单未收：'+(amt-o.paid).toFixed(2)+' = 累计欠款：'+cs.totalDebt.toFixed(2),40,y);y+=38;x.font='20px sans-serif';
- x.fillText('该客户累计金额：'+cs.totalAmt.toFixed(2)+'（共'+cs.count+'单）',40,y);y+=44;
- const st=DB.settings;if(st.phone)x.fillText('订货电话：'+st.phone,40,y),y+=34;
- if(st.qq)x.fillText('订货QQ：'+st.qq,40,y),y+=34;
- if(st.addr)x.fillText('订货地址：'+st.addr,40,y),y+=34;
- x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-40,y);y+=36;x.fillText('收货人（签字）：',W-40,y);
+  vals.forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j]));y+=rh});
+ const amt=ordAmt(o),totQty=o.items.reduce((a,i)=>a+Number(i.qty||0),0);
+ const tot=['','合计','','',totQty,'',amt.toFixed(2),''];
+ tot.forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j],true));y+=rh+38;x.font='20px sans-serif';
+ x.fillText('送货金额：'+amt.toFixed(2)+'　合计金额：'+cnMoney(amt)+' '+amt.toFixed(2),40,y);y+=38;
+ const cs=partyStats(curKind,o.cust,o);
+ x.fillText((isP?'付款':'收款')+'记录：已'+(isP?'付':'收')+'款：'+(o.paid||0).toFixed(2)+'　未'+(isP?'付':'收')+'款：'+(amt-o.paid).toFixed(2),40,y);y+=38;
+ x.font='bold 20px sans-serif';x.fillText('上期'+(isP?'应付':'欠款')+'：'+cs.priorDebt.toFixed(2)+' ＋ 本单未'+(isP?'付':'收')+'：'+(amt-o.paid).toFixed(2)+' ＝ 累计'+(isP?'应付':'欠款')+'：'+cs.totalDebt.toFixed(2),40,y);y+=36;x.font='20px sans-serif';
+ x.fillText('该'+(isP?'供应商':'客户')+'累计金额：'+cs.totalAmt.toFixed(2)+'（共'+cs.count+'单）',40,y);y+=30;
+ // 收款记录表格
+ const c2=[40,230,410,590,720,860],h2=['收款日期','收款账户','收款金额','备注','收款单号'];
+ h2.forEach((h,i)=>{x.fillStyle='#f2f6ff';x.fillRect(c2[i],y,c2[i+1]-c2[i],rh);x.fillStyle='#111';cell(h,c2[i],y,c2[i+1]-c2[i],true)});y+=rh;
+ [o.date,o.account,(o.paid||0).toFixed(2),'',o.sk||''].forEach((v,j)=>cell(v,c2[j],y,c2[j+1]-c2[j]));y+=rh+40;
+ const st=DB.settings;x.font='19px sans-serif';
+ if(st.phone){x.fillText('订货电话：'+st.phone,40,y);y+=32}
+ if(st.qq){x.fillText('订货QQ：'+st.qq,40,y);y+=32}
+ if(st.addr){x.fillText('订货地址：'+st.addr,40,y);y+=32}
+ x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-40,y);y+=34;x.fillText('收货人（签字）：',W-40,y);
  return cv}
 function showSlipImg(url,o){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
  <div class="row"><b style="flex:1">销售单图片</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
