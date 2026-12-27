@@ -37,11 +37,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid 
 .chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;background:#fff}.chip{border:1px solid #1677ff;color:#1677ff;border-radius:16px;padding:6px 14px;cursor:pointer;font-size:15px;background:#fff}.chip.on{background:#1677ff;color:#fff}select{font-size:16px}.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}.kpi div{background:#fff;border-radius:8px;padding:16px}.kpi b{font-size:22px;display:block;margin-top:6px}
 </style></head><body><div id="app"></div>
 <div class="sheet" id="sheet"><div class="box" id="sheetbox"></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money=n=>'¥'+Number(n||0).toFixed(2), today=()=>new Date().toISOString().slice(0,10);
 let DB=JSON.parse(localStorage.getItem('jieda_v1')||'null')||{cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'],products:[],customers:[{id:1,name:'散',phone:''}],suppliers:[],orders:[],purchases:[],returns:[],txns:[],settings:{shop:'杰达辅料',phone:'',qq:'',addr:'',maker:''},seq:{XS:0,CK:0,SK:0,CG:0}};
-const save=()=>localStorage.setItem('jieda_v1',JSON.stringify(DB));
+const save=()=>{DB._updatedAt=Date.now();localStorage.setItem('jieda_v1',JSON.stringify(DB));if(window.cloudQueue)cloudQueue()};
 const uid=()=>Date.now()+Math.random();
 let view='home',cart=[],cartCust='散',cartDate=today(),selCat='交易记录',tab=0,curOrder=null,docTab=0,orderMode='sales';
 const UNITS=['个','条','斤','并','打','包','箱','米','卷','套','对','件'];
@@ -298,10 +301,90 @@ function data(){const sales=DB.orders.reduce((s,o)=>s+ordAmt(o),0),paid=DB.order
  $('#app').innerHTML=top('数据')+`<div class="kpi"><div>今日销售<b>${money(todaySales)}</b></div><div>累计销售<b>${money(sales)}</b></div>
  <div>已收款<b>${money(paid)}</b></div><div>未收款<b class="red">${money(sales-paid)}</b></div>
  <div>产品数<b>${DB.products.length}</b></div><div>单据数<b>${DB.orders.length}</b></div></div>`+nav()}
-function me(){const s=DB.settings;$('#app').innerHTML=top('我的')+`
+function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerHTML=top('我的')+`
  ${[['shop','店铺名'],['phone','订货电话'],['qq','订货QQ'],['addr','订货地址'],['maker','制单人']].map(x=>`<div class="row"><span class="lb">${x[1]}</span><input value="${esc(s[x[0]])}" onchange="DB.settings.${x[0]}=this.value;save()"></div>`).join('')}
- <div class="card mut">数据存在这台手机浏览器里，换手机不自动同步。清浏览器数据会丢账，重要单据请截图保存。</div>`+nav()}
+ <div class="card"><b>💾 备份（不用账号，立刻能用）</b><div class="mut" style="margin:8px 0">导出一个备份文件存到微信/电脑，删了软件、换手机都能导入恢复。建议每周导一次。</div>
+ <div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="exportBackup()">导出备份</button><button class="btn w" style="flex:1" onclick="document.getElementById('impFile').click()">导入备份</button></div>
+ <input type="file" id="impFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)"></div>
+ <div class="card"><b>☁️ 谷歌账号云保存（Firebase 免费）</b>
+ <div class="mut" style="margin:8px 0">${ses?('已登录谷歌账号：'+esc(ses.email)+'，改动自动上传，换手机登录同一谷歌账号自动下载。'):'用你的谷歌账号登录，账自动存谷歌云端，删软件、换手机都不丢。没网先存手机，有网自动补传。'}</div>
+ ${ses?`<div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="cloudSync(true)">立即同步</button><button class="btn w" style="flex:1" onclick="cloudLogout()">退出登录</button></div>`
+ :`<button class="btn" style="width:100%" onclick="cloudLogin()">用谷歌账号登录</button>`}
+ <div class="mut" id="cloudStatus" style="margin-top:8px">${esc(localStorage.getItem('jieda_cloud_status')||'')}</div>
+ <details style="margin-top:10px" ${cfg.apiKey?'':'open'}><summary class="blue">第一次用？先开通云保存（免费，约5分钟）</summary>
+ <div class="mut" style="line-height:1.9;margin-top:8px">
+ 1. 电脑打开 console.firebase.google.com，用谷歌账号登录，点「创建项目」，名字填 jieda-kaidan，一路下一步创建（免费，不用绑卡）<br>
+ 2. 左边点「构建 → Authentication → 开始使用 → 登录方法」，启用 Google，保存<br>
+ 3. 左边点「构建 → Firestore Database → 创建数据库」，选生产模式，位置选 asia-east1（台湾）或 asia-southeast1（新加坡），创建<br>
+ 4. Firestore 上方点「规则」，把内容换成下面这段，点发布：<br>
+ <textarea readonly rows="6" style="width:100%;font-size:12px" onclick="this.select()">rules_version = '2';
+ service cloud.firestore {
+   match /databases/{database}/documents {
+     match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
+   }
+ }</textarea>
+ 5. 左上角齿轮「项目设置」，往下拉点网页图标 &lt;/&gt; 注册应用，名字填 jieda，注册后会显示一段 firebaseConfig，整段复制粘贴到下面框里，点保存<br>
+ 6. 回到上面点「用谷歌账号登录」即可。换手机时同样粘贴配置、登录同一谷歌账号，账自动回来</div>
+ <textarea id="cfg_text" rows="5" style="width:100%;font-size:13px;margin-top:8px" placeholder="把 firebaseConfig 整段粘贴到这里">${esc(cfg.raw||'')}</textarea>
+ <button class="btn w" style="width:100%;margin-top:8px" onclick="saveCloudCfg()">保存云配置</button></details></div>
+ <div class="card mut">数据先存在这台手机里，开了云保存会自动同步到云端。没开云保存前，记得常导出备份。</div>`+nav()}
+// ===== 备份导出/导入 =====
+function exportBackup(){const blob=new Blob([JSON.stringify({app:'jieda-kaidan',version:1,exportedAt:new Date().toISOString(),data:DB},null,1)],{type:'application/json'});
+ const a=document.createElement('a');const d=new Date(),pad=n=>String(n).padStart(2,'0');
+ a.href=URL.createObjectURL(blob);a.download=`杰达开单备份-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000);alert('备份已导出，存到微信文件传输助手或电脑里保管好')}
+function importBackup(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();
+ r.onload=()=>{try{const j=JSON.parse(r.result);const d=j.data||j;
+  if(!d||!Array.isArray(d.products)||!Array.isArray(d.orders))throw 0;
+  if(!confirm(`导入备份？里面有 ${d.products.length} 个产品、${d.orders.length} 张单，将覆盖手机现在的账。`))return;
+  DB=d;DB.lastPrice=DB.lastPrice||{};save();render();alert('导入成功，账回来了')}catch(e){alert('这个文件不是杰达开单备份，导入失败')}};
+ r.readAsText(f);inp.value=''}
+// ===== Firebase 谷歌云保存 =====
+const cloudCfg=()=>JSON.parse(localStorage.getItem('jieda_cloud_cfg')||'{}');
+const cloudSes=()=>JSON.parse(localStorage.getItem('jieda_cloud_ses')||'null');
+function cloudStatus(t){localStorage.setItem('jieda_cloud_status',t);const el=document.getElementById('cloudStatus');if(el)el.textContent=t}
+function saveCloudCfg(){const raw=document.getElementById('cfg_text').value;
+ const get=k=>{const m=raw.match(new RegExp(k+'\\s*:\\s*["\']([^"\']+)["\']'));return m?m[1]:''};
+ const cfg={apiKey:get('apiKey'),authDomain:get('authDomain'),projectId:get('projectId'),storageBucket:get('storageBucket'),messagingSenderId:get('messagingSenderId'),appId:get('appId'),raw};
+ if(!cfg.apiKey||!cfg.projectId)return alert('没认出配置，把 firebaseConfig 整段粘贴进来');
+ localStorage.setItem('jieda_cloud_cfg',JSON.stringify(cfg));fbApp=null;alert('云配置已保存，点「用谷歌账号登录」');render()}
+let fbApp=null;
+function fb(){const cfg=cloudCfg();if(!cfg.apiKey||typeof firebase==='undefined')return null;
+ if(!fbApp){fbApp=firebase.apps.length?firebase.app():firebase.initializeApp(cfg);
+  firebase.auth().onAuthStateChanged(u=>{if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));cloudSync(false)}
+   else localStorage.removeItem('jieda_cloud_ses')})}
+ return fbApp}
+async function cloudLogin(){if(!fb())return alert('先按下面步骤开通，把 firebaseConfig 粘贴保存');
+ cloudStatus('正在打开谷歌登录…');
+ try{const provider=new firebase.auth.GoogleAuthProvider();
+  try{await firebase.auth().signInWithPopup(provider)}
+  catch(e){if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment')await firebase.auth().signInWithRedirect(provider);else throw e}
+  const u=firebase.auth().currentUser;
+  if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));render();await cloudSync(true)}
+ }catch(e){cloudStatus('登录失败：'+e.message);alert('登录失败：'+e.message+'\n确认已启用 Google 登录，且授权域名里有 jiedafuliao-cpu.github.io')}}
+async function cloudLogout(){try{if(fb())await firebase.auth().signOut()}catch(e){}
+ localStorage.removeItem('jieda_cloud_ses');cloudStatus('已退出，数据还在手机里');render()}
+let cloudTimer=null;
+function cloudQueue(){if(!cloudSes()||!cloudCfg().apiKey)return;
+ clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudUpload(),2000)}
+async function cloudUpload(){const ses=cloudSes();if(!ses||!fb())return false;
+ if(!navigator.onLine){cloudStatus('没网，先存手机，有网自动补传');return false}
+ try{await firebase.firestore().collection('users').doc(ses.uid)
+   .set({data:JSON.stringify(DB),updatedAt:DB._updatedAt||Date.now()});
+  cloudStatus('已同步到谷歌云端 '+new Date().toLocaleTimeString());return true;
+ }catch(e){cloudStatus('上传失败（'+e.message+'），数据在手机里');return false}}
+async function cloudSync(manual){const ses=cloudSes();if(!ses||!fb())return;
+ try{const doc=await firebase.firestore().collection('users').doc(ses.uid).get();
+  if(doc.exists){const d=doc.data(),cloudT=d.updatedAt||0,localT=DB._updatedAt||0;
+   if(cloudT>localT+1000&&d.data){DB=JSON.parse(d.data);DB._updatedAt=cloudT;DB.lastPrice=DB.lastPrice||{};
+    localStorage.setItem('jieda_v1',JSON.stringify(DB));render();
+    cloudStatus('已从谷歌云端下载最新账 '+new Date().toLocaleTimeString());if(manual)alert('同步完成，已下载云端最新账');return}}
+  const ok=await cloudUpload();if(manual&&ok)alert('同步完成，账已上传谷歌云端');
+ }catch(e){cloudStatus('同步失败：'+e.message);if(manual)alert('同步失败：'+e.message+'\n确认 Firestore 已创建、规则已发布')}}
+window.addEventListener('online',()=>cloudQueue());
+
 render();
+if(cloudCfg().apiKey)fb();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body></html>
