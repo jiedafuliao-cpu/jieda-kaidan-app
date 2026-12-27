@@ -85,7 +85,8 @@ function deleteParty(){const name=editPartyName;if(name==='散')return alert('�
  DB[partyKind]=DB[partyKind].filter(c=>c.name!==name);save();closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
-function top(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span class="sp"></span>${extra}</div>`}
+const APP_VER='v6-20261228';
+function top(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span style="font-size:11px;opacity:.85">${APP_VER}</span><span class="sp"></span>${extra}</div>`}
 function nav(){const n=[['home','买卖','▦'],['data','数据','▥'],['docs','单据','▤'],['me','我的','☺']];
  return `<div class="nav">${n.map(x=>`<div class="${view===x[0]?'on':''}" onclick="go('${x[0]}')">${x[2]}<br>${x[1]}</div>`).join('')}</div>`}
 function go(v){view=v;tab=0;render();scrollTo(0,0)}
@@ -429,7 +430,7 @@ function data(){const sales=DB.orders.reduce((s,o)=>s+ordAmt(o),0),paid=DB.order
  <div>已收款<b>${money(paid)}</b></div><div>未收款<b class="red">${money(sales-paid)}</b></div>
  <div>产品数<b>${DB.products.length}</b></div><div>单据数<b>${DB.orders.length+DB.purchases.length}</b></div></div>`+nav()}
 function qrUp(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{DB.settings.qr=r.result;save();render()};r.readAsDataURL(f)}
-function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerHTML=top('我的')+`
+function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerHTML=top('我的')+`<div class="card"><b>版本 ${APP_VER}</b><div class="mut" style="margin:6px 0">看到这个版本号就是新版。还是旧样子就点强制更新。</div><button class="btn" style="width:100%" onclick="forceUpdate()">强制更新到新版</button></div>`+`
  ${[['shop','店铺名'],['phone','订货电话'],['qq','订货QQ'],['addr','订货地址'],['maker','制单人']].map(x=>`<div class="row"><span class="lb">${x[1]}</span><input value="${esc(s[x[0]])}" onchange="DB.settings.${x[0]}=this.value;save()"></div>`).join('')}<div class="row"><span class="lb">单据二维码</span>${s.qr?`<img src="${s.qr}" style="width:56px;height:56px;object-fit:contain">`:''}<label style="color:#1677ff">上传<input type="file" accept="image/*" style="display:none" onchange="qrUp(this)"></label></div>
  <div class="card"><b>💾 备份（不用账号，立刻能用）</b><div class="mut" style="margin:8px 0">导出一个备份文件存到微信/电脑，删了软件、换手机都能导入恢复。建议每周导一次。</div>
  <div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="exportBackup()">导出备份</button><button class="btn w" style="flex:1" onclick="document.getElementById('impFile').click()">导入备份</button></div>
@@ -516,6 +517,7 @@ window.addEventListener('online',()=>cloudQueue());
 
 render();
 if(cloudCfg().apiKey)fb();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+async function forceUpdate(){try{if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}}catch(e){}location.replace(location.pathname+'?v='+Date.now())}
+if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=6').then(r=>r.update()).catch(()=>{})}
 </script>
 </body></html>
