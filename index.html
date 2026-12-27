@@ -46,6 +46,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:1.5px 
 body.slipfull .top,body.slipfull .foot,body.slipfull .nav{display:none}
 body.slipfull{padding-bottom:0;background:#fff}body.slipfull .slip{height:auto;min-height:0}
 body.slipfull .slip{overflow:visible}
+@media print{body{padding:0;background:#fff}.top,.foot,.nav,.sheet{display:none!important}.slip{padding:0}}
 
 </style></head><body><div id="app"></div>
 <div class="sheet" id="sheet"><div class="box" id="sheetbox"></div></div>
@@ -97,7 +98,7 @@ function deleteParty(){const name=editPartyName;if(name==='散')return alert('�
  DB[partyKind]=DB[partyKind].filter(c=>c.name!==name);save();closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
-const APP_VER='v9-20261228';
+const APP_VER='v10-20261228';
 function topBar(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span style="font-size:11px;opacity:.85">${APP_VER}</span><span class="sp"></span>${extra}</div>`}
 function nav(){const n=[['home','买卖','▦'],['data','数据','▥'],['docs','单据','▤'],['me','我的','☺']];
  return `<div class="nav">${n.map(x=>`<div class="${view===x[0]?'on':''}" onclick="go('${x[0]}')">${x[2]}<br>${x[1]}</div>`).join('')}</div>`}
@@ -203,11 +204,11 @@ function newOrder(){const o=curOrder;let body='';
   <div class="row"><span class="lb">合同金额</span><b style="flex:1;text-align:right">${ordAmt(o).toFixed(2)}</b></div>
   <div class="row"><span class="lb">非产品费用</span><input type="number" step="0.01" value="${o.fee||0}" onchange="curOrder.fee=parseFloat(this.value)||0;render()"></div>
   <div class="row"><span class="lb">使用预收款冲销</span><span style="flex:1"></span><input type="checkbox" ${o.prepay?'checked':''} onchange="curOrder.prepay=this.checked" style="width:22px;height:22px"></div>
-  <div class="row"><span class="lb">已收金额</span><span style="flex:1;text-align:right">0.00</span></div>
+  <div class="row"><span class="lb">已收金额</span><span style="flex:1;text-align:right">${(o.paid||0).toFixed(2)}</span></div>
   <div class="row"><span class="lb blue">本次收款</span><input type="number" step="0.01" value="${o.paid}" style="color:#1677ff;font-size:24px;font-weight:700" onchange="curOrder.paid=parseFloat(this.value)||0"></div>
   <div class="chips"><span class="mut">收款快捷</span><span class="chip" onclick="curOrder.paid=ordAmt(curOrder);render()">全款</span><span class="chip" onclick="curOrder.paid=Math.round(ordAmt(curOrder)/2*100)/100;render()">一半</span><span class="chip" onclick="curOrder.paid=0;render()">先欠着</span></div>
   <div class="row"><span class="lb">收款账户</span><select onchange="curOrder.account=this.value">${opts(ACCOUNTS,o.account)}</select></div>
-  <div class="row"><span class="lb">收款单号</span><span class="mut" style="flex:1;text-align:right">保存后自动生成</span></div>
+  <div class="row"><span class="lb">收款单号</span><span class="mut" style="flex:1;text-align:right">${o.sk||'保存后自动生成收款记录'}</span></div>
   <div class="row"><span class="lb">图片</span><span class="mut" style="flex:1;text-align:right">上传图片</span></div>
   <div class="row"><span class="lb">附件</span><span style="flex:1;text-align:right;font-size:22px">＋</span></div>`;
  const isP=orderMode==='purchase';
@@ -216,19 +217,61 @@ function newOrder(){const o=curOrder;let body='';
  :`<button class="btn w" style="flex:1" onclick="saveOrder(true)">保存为草稿</button><button class="btn" style="flex:1" onclick="saveOrder(false)">保存${isP?'采购':'销售'}单</button>`}</div>`+nav()}
 function applyStock(o,kind,sign){if(o.draft)return;o.items.forEach(i=>{const p=DB.products.find(p=>String(p.id)===String(i.pid));
  if(p)p.stock=(p.stock||0)+sign*(kind==='purchase'?1:-1)*(i.thisDeliver||0)})}
+function ensurePayments(o){if(!Array.isArray(o.payments))o.payments=[];
+ if(!o.draft&&!o.payments.length&&(o.paid||0)>0){if(!o.sk)o.sk=no('SK');
+  o.payments=[{sk:o.sk,date:o.payDate||o.date||today(),account:o.account||'现金',amt:o.paid,note:''}]}
+ return o.payments}
+function reconcilePayments(o){const target=Math.round((o.paid||0)*100)/100;o.paid=target;
+ if(o.draft||target<=0){o.payments=[];o.sk='';return}
+ if(!Array.isArray(o.payments))o.payments=[];
+ let sum=o.payments.reduce((a,p)=>a+(p.amt||0),0);
+ if(!o.payments.length)o.payments=[{sk:o.sk||no('SK'),date:o.date||today(),account:o.account||'现金',amt:target,note:''}];
+ else if(sum<target-0.001)o.payments.push({sk:no('SK'),date:today(),account:o.account||'现金',amt:Math.round((target-sum)*100)/100,note:''});
+ else if(sum>target+0.001){let over=sum-target;
+  while(over>0.001&&o.payments.length){const last=o.payments[o.payments.length-1];
+   if(last.amt<=over+0.001){over-=last.amt;o.payments.pop()}else{last.amt=Math.round((last.amt-over)*100)/100;over=0}}}
+ const last=o.payments[o.payments.length-1];o.sk=last?last.sk:'';if(last)o.account=last.account}
 function syncOrderTxn(o,kind){DB.txns=DB.txns.filter(t=>t.orderNo!==o.no&&!(t.note&&t.note.includes(o.no)));
- if(!o.draft&&(o.paid||0)>0)DB.txns.unshift({id:uid(),date:o.date,kind:kind==='purchase'?'费用':'收入',amt:o.paid,
-  note:(kind==='purchase'?'采购付款 ':'销售收款 ')+o.no,orderNo:o.no})}
+ if(o.draft)return;ensurePayments(o);
+ o.payments.forEach(p=>DB.txns.unshift({id:uid(),date:p.date||o.date,kind:kind==='purchase'?'费用':'收入',amt:p.amt,
+  note:(kind==='purchase'?'采购付款 ':'销售收款 ')+o.no,orderNo:o.no,sk:p.sk,account:p.account}))}
+function collectForm(){const o=curOrder,isP=curKind==='purchase',unpaid=Math.max(0,ordAmt(o)-(o.paid||0));
+ $('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${isP?'付款':'收款'} · ${esc(o.cust)} ${o.no}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">单据金额</span><b style="flex:1;text-align:right">${ordAmt(o).toFixed(2)}</b></div>
+ <div class="row"><span class="lb">已${isP?'付':'收'}款</span><span style="flex:1;text-align:right">${(o.paid||0).toFixed(2)}</span></div>
+ <div class="row"><span class="lb red">未${isP?'付':'收'}款</span><b class="red" style="flex:1;text-align:right">${unpaid.toFixed(2)}</b></div>
+ <div class="chips"><span class="mut">快捷</span><span class="chip" onclick="document.getElementById('c_amt').value=${unpaid.toFixed(2)}">全款付清</span><span class="chip" onclick="document.getElementById('c_amt').value=${(Math.round(unpaid/2*100)/100).toFixed(2)}">一半</span></div>
+ <div class="row"><span class="lb blue">本次${isP?'付款':'收款'}</span><input id="c_amt" type="number" step="0.01" value="${unpaid>0?unpaid.toFixed(2):''}" style="color:#1677ff;font-size:24px;font-weight:700"></div>
+ <div class="row"><span class="lb">${isP?'付款':'收款'}日期</span><input id="c_date" type="date" value="${today()}"></div>
+ <div class="row"><span class="lb">${isP?'付款':'收款'}账户</span><select id="c_account">${opts(ACCOUNTS,o.account||'现金')}</select></div>
+ <div class="row"><span class="lb">备注</span><input id="c_note" placeholder="可空"></div>
+ <div class="card mut">保存后自动生成${isP?'付款':'收款'}记录（日期、账户、金额、${isP?'付款':'收款'}单号），单据详情和保存图片里都会显示。</div>
+ <div class="foot" style="bottom:0"><button class="btn w" style="flex:1" onclick="saveCollect(false)">只保存记录</button><button class="btn" style="flex:1" onclick="saveCollect(true)">保存并打印记录</button></div>`}
+function saveCollect(print){const o=curOrder,isP=curKind==='purchase';
+ const amt=Math.round((parseFloat(document.getElementById('c_amt').value)||0)*100)/100;
+ if(amt<=0)return alert('填本次'+(isP?'付款':'收款')+'金额');
+ const date=document.getElementById('c_date').value||today(),account=document.getElementById('c_account').value,note=document.getElementById('c_note').value.trim();
+ ensurePayments(o);const p={sk:no('SK'),date,account,amt,note};o.payments.push(p);
+ o.paid=Math.round(((o.paid||0)+amt)*100)/100;o.account=account;o.sk=p.sk;
+ syncOrderTxn(o,curKind);save();closeSheet();render();
+ if(print)setTimeout(()=>saveSlipImage(),60);else alert((isP?'付款':'收款')+'记录已生成：'+p.sk)}
+function delPayment(idx){const o=curOrder,isP=curKind==='purchase';ensurePayments(o);const p=o.payments[idx];if(!p)return;
+ if(!confirm('删除这条'+(isP?'付款':'收款')+'记录？'+p.sk+' '+p.amt.toFixed(2)+'，已'+(isP?'付':'收')+'款会自动减少。'))return;
+ o.payments.splice(idx,1);o.paid=Math.round(o.payments.reduce((a,x)=>a+x.amt,0)*100)/100;
+ const last=o.payments[o.payments.length-1];o.sk=last?last.sk:'';if(last)o.account=last.account;
+ syncOrderTxn(o,curKind);save();render()}
+function printSlip(){window.print()}
 function saveOrder(draft){const o=curOrder,kind=curKind,list=kind==='purchase'?DB.purchases:DB.orders;
  if(editingOrder){if(!o.items.length)return alert('单里没产品了，要删整单请回详情页删除');
   const old=editingOrder.old;applyStock(old,kind,-1);
   o.draft=old.draft&&draft!==false?old.draft:false;
   if(!o.draft&&!o.ck&&kind==='sales')o.ck=no('CK');
-  if((o.paid||0)>0&&!o.sk)o.sk=no('SK');if(!(o.paid>0))o.sk='';
+  reconcilePayments(o);
   const idx=list.findIndex(x=>x.no===old.no);if(idx>=0)list[idx]=o;else list.unshift(o);
   applyStock(o,kind,1);syncOrderTxn(o,kind);editingOrder=null;save();cart=[];curOrder=o;docTab=kind==='purchase'?1:0;go('docDetail');return}
  if(!draft&&kind==='sales'&&!confirm('提示\n送货单号：'+'CK'+today().replaceAll('-','')+String((DB.seq.CK||0)+1).padStart(4,'0')+'\n送货日期：'+o.deliverDate))return;
- o.draft=draft;o.ck=(!draft&&kind==='sales')?no('CK'):'';o.sk=(!draft&&o.paid>0)?no('SK'):'';
+ o.draft=draft;o.ck=(!draft&&kind==='sales')?no('CK'):'';o.payments=[];o.sk='';reconcilePayments(o);
  list.unshift(o);applyStock(o,kind,1);syncOrderTxn(o,kind);
  save();cart=[];curOrder=o;docTab=kind==='purchase'?1:0;go('docDetail')}
 function editOrder(){const kind=curKind,list=kind==='purchase'?DB.purchases:DB.orders;
@@ -259,7 +302,7 @@ function cnMoney(n){const d='零壹贰叁肆伍陆柒捌玖',u=['','拾','佰','
  if(!int)s='零';let parts=[];while(int>0){parts.push(int%10000);int=Math.floor(int/10000)}
  parts.reverse().forEach((p,pi)=>{let t='';String(p).padStart(4,'0').split('').forEach((c,i)=>{if(c!=='0')t+=d[c]+u[3-i];else if(t&&!t.endsWith('零'))t+='零'});s+=t.replace(/零$/,'')+U[parts.length-1-pi]});
  s+='元';if(!dec)s+='整';else{if(dec>=10)s+=d[Math.floor(dec/10)]+'角';if(dec%10)s+=d[dec%10]+'分'}return s}
-function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',cs=partyStats(curKind,o.cust,o);
+function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',cs=partyStats(curKind,o.cust,o),pays=ensurePayments(o);
  return `<div class="slip" style="position:relative" onclick="exitLand()">${s.qr?`<img src="${s.qr}" style="position:absolute;right:10px;top:10px;width:76px;height:76px;object-fit:contain">`:''}<h2>${esc(s.shop)}</h2><h3>${isP?'采购单':'销售单'}</h3>
  <div class="meta"><span>NO.${o.no}<br>${isP?'供应商':'客户'}：${esc(o.cust)}</span><span>${isP?'采购':'销售'}日期：${o.date}</span></div>
  <table><colgroup><col style="width:7%"><col style="width:19%"><col style="width:12%"><col style="width:8%"><col style="width:12%"><col style="width:10%"><col style="width:18%"><col style="width:14%"></colgroup><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
@@ -269,9 +312,13 @@ function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',
  <tr><th>${isP?'进货':'送货'}金额</th><td>${amt.toFixed(2)}</td><th>合计金额</th><td><b>${cnMoney(amt)} ${amt.toFixed(2)}</b></td></tr></table>
  <table style="margin-top:-1px"><colgroup><col style="width:16%"><col style="width:21%"><col style="width:21%"><col style="width:21%"><col style="width:21%"></colgroup>
  <tr><th>${isP?'付款':'收款'}记录</th><td>已${isP?'付':'收'}款：${(o.paid||0).toFixed(2)}</td><td>未${isP?'付':'收'}款：${(amt-o.paid).toFixed(2)}</td><td>上期${isP?'应付':'欠款'}：${cs.priorDebt.toFixed(2)}</td><td>累计${isP?'应付':'欠款'}：<b class="red">${cs.totalDebt.toFixed(2)}</b></td></tr></table>
+ <table style="margin-top:-1px"><colgroup><col style="width:20%"><col style="width:18%"><col style="width:20%"><col style="width:20%"><col style="width:22%"></colgroup>
+ <tr><th>${isP?'付款':'收款'}日期</th><th>${isP?'付款':'收款'}账户</th><th>${isP?'付款':'收款'}金额</th><th>备注</th><th>${isP?'付款':'收款'}单号</th></tr>
+ ${pays.length?pays.map(p=>`<tr><td>${esc(p.date||'')}</td><td>${esc(p.account||'')}</td><td>${(p.amt||0).toFixed(2)}</td><td>${esc(p.note||'')}</td><td>${esc(p.sk||'')}</td></tr>`).join(''):`<tr><td colspan="5">暂无${isP?'付款':'收款'}记录，点下面「${isP?'付款':'收款'}」自动生成</td></tr>`}</table>
  <div class="footinfo"><span>订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</span><span style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</span></div></div>`}
-function docDetail(){const o=curOrder,isP=curKind==='purchase';$('#app').innerHTML=topBar((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
- <div class="foot" style="overflow:auto"><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button><button class="btn w" onclick="landSlip()">横屏看单</button></div>`+nav()}
+function docDetail(){const o=curOrder,isP=curKind==='purchase',pays=ensurePayments(o);$('#app').innerHTML=topBar((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)
+ +(pays.length?`<div class="card"><b>${isP?'付款':'收款'}记录 ${pays.length}条</b>${pays.map((p,i)=>`<div class="row" style="padding:10px 0"><span style="flex:1">${esc(p.date)} · ${esc(p.account)} · ${esc(p.sk)}${p.note?' · '+esc(p.note):''}</span><b>${money(p.amt)}</b><span class="red" onclick="delPayment(${i})" style="cursor:pointer">删除</span></div>`).join('')}</div>`:'')+`
+ <div class="foot" style="overflow:auto"><button class="btn gr" onclick="collectForm()">${isP?'付款':'收款'}</button><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button><button class="btn w" onclick="printSlip()">打印</button><button class="btn w" onclick="landSlip()">横屏看单</button></div>`+nav()}
 
 async function landSlip(){document.body.classList.add('slipfull');scrollTo(0,0);
  try{await document.documentElement.requestFullscreen()}catch(e){}
@@ -280,9 +327,9 @@ function exitLand(){if(!document.body.classList.contains('slipfull'))return;
  document.body.classList.remove('slipfull');
  try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}}
-function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length;
+function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length,pays=ensurePayments(o);
  // 宽度铺满、高度按内容自然：固定清楚行高，不拉伸到全屏
- const totalRows=rows+2+2,headH=216,footH=118,gap=0;
+ const totalRows=rows+2+2+1+Math.max(1,pays.length),headH=216,footH=118,gap=0;
  const rh=64;
  const H=headH+totalRows*rh+gap+footH,sc=1.5;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
@@ -313,6 +360,11 @@ function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length
  [(isP?'付款':'收款')+'记录','已'+(isP?'付':'收')+'款：'+(o.paid||0).toFixed(2),'未'+(isP?'付':'收')+'款：'+unpaid,
   '上期'+(isP?'应付':'欠款')+'：'+cs.priorDebt.toFixed(2),'累计'+(isP?'应付':'欠款')+'：'+cs.totalDebt.toFixed(2)]
   .forEach((v,j)=>{if(j===0){x.fillStyle='#f2f6ff';x.fillRect(c2[j],y,c2[j+1]-c2[j],rh);x.fillStyle='#111'}cell(v,c2[j],y,c2[j+1]-c2[j],j===0||j===4)});y+=rh;
+ const c3=[M,412,750,1126,1502,W-M];
+ headRow([(isP?'付款':'收款')+'日期',(isP?'付款':'收款')+'账户',(isP?'付款':'收款')+'金额','备注',(isP?'付款':'收款')+'单号'],c3);
+ if(pays.length)pays.forEach(p=>{[p.date||'',p.account||'',(p.amt||0).toFixed(2),p.note||'',p.sk||'']
+  .forEach((v,j)=>cell(v,c3[j],y,c3[j+1]-c3[j]));y+=rh});
+ else{cell('暂无'+(isP?'付款':'收款')+'记录',M,y,W-2*M);y+=rh}
  const st=DB.settings;x.font='32px sans-serif';y+=52;
  x.fillText('订货电话：'+(st.phone||'')+'   订货QQ：'+(st.qq||''),M,y);
  x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-M,y);x.textAlign='left';y+=46;
@@ -408,7 +460,7 @@ function saveProduct(){const name=document.getElementById('p_name').value.trim()
 
 function stock(){$('#app').innerHTML=topBar('库存','home')+DB.products.map(p=>`<div class="pitem" onclick="productForm('${p.id}')">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b> <span class="blue">✎修改</span><br><span class="mut">${p.cat}</span></div><b class="${p.stock<=0?'red':''}">${p.stock||0}${p.unit}</b></div>`).join('')+nav()}
 function expense(){$('#app').innerHTML=topBar('费用收入','home','<button onclick="addTxn()">新增</button>')+
- DB.txns.map((t,ti)=>`<div class="row" onclick="txnForm(${ti})"><span style="flex:1">${esc(t.note)} <span class="blue">✎修改</span><br><span class="mut">${t.date}${t.orderNo?' · 单据收款，改单据自动同步':''}</span></span><b class="${t.kind==='收入'?'blue':'red'}">${t.kind==='收入'?'+':'−'}${money(t.amt)}</b></div>`).join('')+nav()}
+ DB.txns.map((t,ti)=>`<div class="row" onclick="txnForm(${ti})"><span style="flex:1">${esc(t.note)} <span class="blue">✎修改</span><br><span class="mut">${t.date}${t.account?' · '+esc(t.account):''}${t.sk?' · '+esc(t.sk):''}${t.orderNo?' · 单据收款，改单据自动同步':''}</span></span><b class="${t.kind==='收入'?'blue':'red'}">${t.kind==='收入'?'+':'−'}${money(t.amt)}</b></div>`).join('')+nav()}
 let editTxnIdx=-1;
 function addTxn(){txnForm(-1)}
 function txnForm(ti){editTxnIdx=ti;const t=ti>=0?DB.txns[ti]:null;
@@ -529,6 +581,6 @@ window.addEventListener('online',()=>cloudQueue());
 render();
 if(cloudCfg().apiKey)fb();
 async function forceUpdate(){try{if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}}catch(e){}location.replace(location.pathname+'?v='+Date.now())}
-if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=9').then(r=>r.update()).catch(()=>{})}
+if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=10').then(r=>r.update()).catch(()=>{})}
 </script>
 </body></html>
