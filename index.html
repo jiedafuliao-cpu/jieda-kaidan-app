@@ -46,12 +46,12 @@ const money=n=>'¥'+Number(n||0).toFixed(2), today=()=>new Date().toISOString().
 let DB=JSON.parse(localStorage.getItem('jieda_v1')||'null')||{cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'],products:[],customers:[{id:1,name:'散',phone:''}],suppliers:[],orders:[],purchases:[],returns:[],txns:[],settings:{shop:'杰达辅料',phone:'',qq:'',addr:'',maker:''},seq:{XS:0,CK:0,SK:0,CG:0}};
 const save=()=>{DB._updatedAt=Date.now();localStorage.setItem('jieda_v1',JSON.stringify(DB));if(window.cloudQueue)cloudQueue()};
 const uid=()=>Date.now()+Math.random();
-let view='home',cart=[],cartCust='散',cartDate=today(),selCat='交易记录',tab=0,curOrder=null,docTab=0,orderMode='sales';
+let view='home',cart=[],cartCust='散',cartDate=today(),selCat='交易记录',tab=0,curOrder=null,docTab=0,orderMode='sales',curKind='sales',editingOrder=null;
 const UNITS=['个','条','斤','并','打','包','箱','米','卷','套','对','件'];
 const ACCOUNTS=['现金','微信','支付宝','银行','刷卡','其他'];
 const QTYQ=[100,500,1000,2000,5000];
 const SPECS=['','小号','中号','大号','特大','细','粗','加长','加粗','1cm','2cm','3cm','5cm'];
-DB.lastPrice=DB.lastPrice||{};DB.cats=DB.cats&&DB.cats.length?DB.cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'];
+DB.lastPrice=DB.lastPrice||{};DB.purchases=DB.purchases||[];DB.txns=DB.txns||[];DB.returns=DB.returns||[];DB.suppliers=DB.suppliers||[];DB.cats=DB.cats&&DB.cats.length?DB.cats:['NK系列','双链系列','蛇链系列','拉头系列','粗链细链系列','盒子链系列','五金系列','绳子系列','织带系列','胸针公仔系列','珠链系列','包装系列'];
 if(!DB.customers.find(c=>c.name==='散'))DB.customers.unshift({id:1,name:'散',phone:''});
 const opts=(arr,cur)=>arr.map(a=>`<option value="${esc(a)}" ${String(a)===String(cur)?'selected':''}>${esc(a)||'无'}</option>`).join('');
 const specOpts=cur=>opts([...new Set([...SPECS,...DB.products.map(x=>x.spec||''),...DB.orders.flatMap(o=>o.items.map(i=>i.spec||''))].filter((v,i,a)=>a.indexOf(v)===i))],cur);
@@ -59,17 +59,30 @@ const qtyChips=id=>`<div class="chips"><span class="mut">快捷数量</span>${QT
 function setQty(id,q){const e=document.getElementById(id);if(e){e.value=q;sheetAmt()}}
 function partySelect(id,cur,kind){const arr=kind==='suppliers'?DB.suppliers:DB.customers;const names=arr.map(c=>c.name);if(cur&&!names.includes(cur))names.unshift(cur);
  return `<select id="${id}" onchange="cartCust=this.value">${opts(names.length?names:[''],cur)}</select><button class="btn w" onclick="addParty('${kind}')">＋新增</button>`}
-let partyKind='customers';
-function addParty(kind){partyKind=kind;$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
- <div class="row"><b style="flex:1">新增${kind==='suppliers'?'供应商':'客户'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
- <div class="row"><span class="lb">名称</span><input id="party_name" placeholder="输入名称"></div>
- <div class="row"><span class="lb">电话</span><input id="party_phone" type="tel" placeholder="可空"></div>
+let partyKind='customers',editPartyName=null;
+function addParty(kind){partyForm(kind,null)}
+function partyForm(kind,party){partyKind=kind;editPartyName=party?party.name:null;const isSup=kind==='suppliers';
+ $('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${party?'修改':'新增'}${isSup?'供应商':'客户'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">名称</span><input id="party_name" placeholder="输入名称" value="${esc(party?party.name:'')}" ${party&&party.name==='散'?'disabled':''}></div>
+ <div class="row"><span class="lb">电话</span><input id="party_phone" type="tel" placeholder="可空" value="${esc(party?party.phone||'':'')}"></div>
+ ${party?`<div class="row"><button class="btn r" style="flex:1" onclick="deleteParty()">删除${isSup?'供应商':'客户'}</button></div>`:''}
  <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveParty()">保存</button></div>`;
  setTimeout(()=>{const e=document.getElementById('party_name');e&&e.focus()},50)}
 function saveParty(){const name=document.getElementById('party_name').value.trim();if(!name)return alert('填名称');
- const phone=document.getElementById('party_phone').value.trim();
- if(!DB[partyKind].find(c=>c.name===name))DB[partyKind].push({id:uid(),name,phone});
- save();cartCust=name;if(curOrder)curOrder.cust=name;closeSheet();render()}
+ const phone=document.getElementById('party_phone').value.trim();const arr=DB[partyKind];
+ const dup=arr.find(c=>c.name===name&&c.name!==editPartyName);if(dup)return alert('已有同名'+(partyKind==='suppliers'?'供应商':'客户'));
+ if(editPartyName){const c=arr.find(x=>x.name===editPartyName);if(!c)return closeSheet();
+  const old=c.name;c.name=name;c.phone=phone;
+  if(old!==name){const list=partyKind==='suppliers'?DB.purchases:DB.orders;list.forEach(o=>{if(o.cust===old)o.cust=name});
+   if(cartCust===old)cartCust=name;if(docCust===old)docCust=name;if(curOrder&&curOrder.cust===old)curOrder.cust=name}
+ }else if(!arr.find(c=>c.name===name))arr.push({id:uid(),name,phone});
+ save();if(!editPartyName){cartCust=name;if(curOrder)curOrder.cust=name}closeSheet();render()}
+function deleteParty(){const name=editPartyName;if(name==='散')return alert('「散」是默认客户，不能删除');
+ const list=partyKind==='suppliers'?DB.purchases:DB.orders;const n=list.filter(o=>o.cust===name).length;
+ if(n)return alert('这个'+(partyKind==='suppliers'?'供应商':'客户')+'有 '+n+' 张单据，不能删除（删了欠款对不上）。可以改名。');
+ if(!confirm('删除「'+name+'」？'))return;
+ DB[partyKind]=DB[partyKind].filter(c=>c.name!==name);save();closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
 function top(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span class="sp"></span>${extra}</div>`}
@@ -85,7 +98,7 @@ function cartAmt(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
 function sales(){const isP=orderMode==='purchase';$('#app').innerHTML=top(isP?'采购':'销售','home')+`
  <div class="row"><span class="lb">${isP?'供应商':'客户'}</span>${partySelect('cust',cartCust,isP?'suppliers':'customers')}</div>
  <div class="row"><span class="lb">日期</span><span class="tag">今日</span><input type="date" value="${cartDate}" onchange="cartDate=this.value"></div>
- <div class="row"><button class="btn w" onclick="go('docs')">📋 销售记录（${DB.orders.length}单）</button><span class="mut">${cartCust?esc(cartCust)+' 累计欠款 '+money(custStats(cartCust).totalDebt)+' · 累计金额 '+money(custStats(cartCust).totalAmt):''}</span></div>
+ <div class="row"><button class="btn w" onclick="docTab=${isP?1:0};go('docs')">📋 ${isP?'采购':'销售'}记录（${(isP?DB.purchases:DB.orders).length}单）</button><span class="mut">${cartCust?esc(cartCust)+(isP?' 累计应付 ':' 累计欠款 ')+money(partyStats(orderMode,cartCust).totalDebt)+' · 累计金额 '+money(partyStats(orderMode,cartCust).totalAmt):''}</span></div>
  <div class="row"><button class="btn w" onclick="alert('客户货号：开单备注里填')">客户货号</button><button class="btn w" onclick="alert('均价='+(cart.length?(cartAmt()/cart.reduce((s,i)=>s+i.qty,0)).toFixed(4):0))">均价</button></div>
  <div class="row"><b>产品列表（${cart.length}）</b><span style="flex:1"></span><span onclick="scan()" style="font-size:24px;cursor:pointer">▦</span><span onclick="aiOrder()" style="cursor:pointer">🤖 AI开单</span><span onclick="go('pick')" style="font-size:34px;color:#1677ff;cursor:pointer">＋</span></div>
  ${cart.map((i,x)=>`<div class="pitem" onclick="editItem(${x})">${thumb(i)}<div style="flex:1"><b>${esc(i.name)}</b><br><span class="mut">单价 ${i.price}</span><br>销售:${i.qty}${i.unit}</div><div style="text-align:right"><b>${money(i.price*i.qty)}</b><br><span class="mut">送货:${i.deliver}${i.unit}</span></div></div>`).join('')||'<div class="card mut">点右上角＋加产品</div>'}
@@ -101,20 +114,35 @@ function addCart(p,q=1){cart.push({pid:p.id,name:p.name,img:p.img||'',price:p.pr
 function pick(){const cats=['交易记录',...DB.cats];
  const ps=selCat==='交易记录'?DB.products:DB.products.filter(p=>p.cat===selCat);
  $('#app').innerHTML=`<div class="top"><span class="back" onclick="go('sales')">‹</span><input class="search" placeholder="搜索产品" oninput="filterPick(this.value)"><button onclick="addProduct()">新增</button></div>
- <div style="display:flex"><div class="cats">${cats.map(c=>`<div class="${c===selCat?'on':''}" onclick="selCat='${c}';render()">${c}</div>`).join('')}<div class="blue" onclick="addCat()">＋分类</div></div>
+ <div style="display:flex"><div class="cats">${cats.map(c=>`<div class="${c===selCat?'on':''}" onclick="selCat='${c}';render()">${c}${c!=='交易记录'?` <span class="blue" onclick="event.stopPropagation();catForm('${c}')">✎</span>`:''}</div>`).join('')}<div class="blue" onclick="addCat()">＋分类</div></div>
  <div class="plist"><div class="row"><b>全部</b><span class="mut">产品名称正序</span><span style="flex:1"></span><span class="mut">筛选</span></div><div id="plist">
  ${ps.map(p=>`<div class="pitem" data-name="${esc(p.name)}" onclick="editNew('${p.id}')">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="price">售价 ¥${p.price}</span> <span class="mut">/${p.unit} 库存${p.stock||0}</span></div></div>`).join('')||'<div class="card mut">这个分类还没产品，点右上角新增</div>'}
  </div></div></div>
  <div class="foot"><span style="font-size:24px">🛒${cart.length?`<sup class="tag">${cart.length}</sup>`:''}</span><span class="amt">${money(cartAmt())}</span><button class="btn" onclick="go('sales')">确认</button></div>`+nav()}
 function filterPick(v){document.querySelectorAll('#plist .pitem').forEach(e=>e.style.display=e.dataset.name.includes(v)?'':'none')}
-function addCat(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
- <div class="row"><b style="flex:1">新增分类</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
- <div class="row"><span class="lb">分类名</span><input id="cat_name" placeholder="如 新系列"></div>
+let editCatName=null;
+function addCat(){catForm(null)}
+function catForm(name){editCatName=name;$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${name?'修改分类':'新增分类'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">分类名</span><input id="cat_name" placeholder="如 新系列" value="${esc(name||'')}"></div>
  <div class="chips">${['系列','五金','链条','织带','包装','配件'].map(x=>`<span class="chip" onclick="document.getElementById('cat_name').value+=this.textContent">${x}</span>`).join('')}</div>
+ ${name?`<div class="row"><button class="btn r" style="flex:1" onclick="deleteCat()">删除这个分类</button></div>
+ <div class="card mut">改名后，这个分类下的产品自动跟着改。删除后，产品会移到「未分类」，不会丢。</div>`:''}
  <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveCat()">保存分类</button></div>`;
  setTimeout(()=>{const e=document.getElementById('cat_name');e&&e.focus()},50)}
 function saveCat(){const c=document.getElementById('cat_name').value.trim();if(!c)return alert('填分类名');
- if(!DB.cats.includes(c))DB.cats.push(c);save();selCat=c;closeSheet();render();alert('分类已保存：'+c)}
+ if(c!=='交易记录'&&DB.cats.includes(c)&&c!==editCatName)return alert('已有这个分类');
+ if(editCatName&&editCatName!==c){DB.cats=DB.cats.map(x=>x===editCatName?c:x);
+  DB.products.forEach(p=>{if(p.cat===editCatName)p.cat=c});if(selCat===editCatName)selCat=c}
+ else if(!DB.cats.includes(c))DB.cats.push(c);
+ save();selCat=c;closeSheet();render()}
+function deleteCat(){const name=editCatName;const n=DB.products.filter(p=>p.cat===name).length;
+ if(!confirm('删除分类「'+name+'」？'+(n?'里面 '+n+' 个产品会移到「未分类」。':'')))return;
+ if(n&&!DB.cats.includes('未分类'))DB.cats.push('未分类');
+ DB.products.forEach(p=>{if(p.cat===name)p.cat='未分类'});
+ DB.cats=DB.cats.filter(c=>c!==name);if(selCat===name)selCat='交易记录';
+ save();closeSheet();render()}
+
 function qtyRow(lb,id,v,blue){return `<div class="row"><span class="lb" style="${blue?'color:#1677ff':''}">${lb}</span><span style="flex:1"></span><span class="qty"><button onclick="step('${id}',-1)">−</button><input id="${id}" type="number" value="${v}" oninput="sheetAmt()"><button onclick="step('${id}',1)">＋</button></span></div>${qtyChips(id)}`}
 function step(id,d){const e=$('#'+id);e.value=Math.max(0,(parseFloat(e.value)||0)+d);sheetAmt()}
 let editIdx=-1,editProd=null;
@@ -134,28 +162,30 @@ function saveEdit(back){const v={price:parseFloat($('#e_price').value)||0,unit:$
  const pid=editIdx>=0?cart[editIdx].pid:editProd.id;if(pid!=null){DB.lastPrice[pid]=v.price;save()}
  if(editIdx>=0)Object.assign(cart[editIdx],v);else cart.push({pid:editProd.id,name:editProd.name,img:editProd.img||'',...v});
  closeSheet();go(back?'sales':'pick')}
-function confirmCart(){if(!cart.length)return alert('先加产品');curOrder={cust:cartCust||'散',date:cartDate,deliverDate:cartDate,payDate:'',no:no('XS'),items:JSON.parse(JSON.stringify(cart)),fee:0,paid:0,account:'现金',prepay:true,note:''};go('newOrder')}
+function confirmCart(){if(!cart.length)return alert('先加产品');curKind=orderMode;editingOrder=null;curOrder={cust:cartCust||(orderMode==='purchase'?'':'散'),date:cartDate,deliverDate:cartDate,payDate:'',no:no(orderMode==='purchase'?'CG':'XS'),items:JSON.parse(JSON.stringify(cart)),fee:0,paid:0,account:'现金',prepay:true,note:''};go('newOrder')}
 function tabsHtml(){return `<div class="tabs">${['基本信息','产品信息','费用金额'].map((t,i)=>`<div class="${tab===i?'on':''}" onclick="tab=${i};render()">${t}</div>`).join('')}</div>`}
 function ordAmt(o){return o.items.reduce((s,i)=>s+i.price*i.qty,0)+(o.fee||0)}
 function custOrders(name){return DB.orders.filter(o=>o.cust===name&&!o.draft)}
-function custStats(name,cur){const all=custOrders(name);const idx=cur?all.indexOf(cur):-1;
+function partyStats(kind,name,cur){const all=(kind==='purchase'?DB.purchases:DB.orders).filter(o=>o.cust===name&&!o.draft);const idx=cur?all.indexOf(cur):-1;
  const prior=idx>=0?all.slice(idx+1):all;
  const priorDebt=prior.reduce((s,o)=>s+ordAmt(o)-(o.paid||0),0);
  const totalAmt=all.reduce((s,o)=>s+ordAmt(o),0)+(cur&&idx<0?ordAmt(cur):0);
  const totalDebt=all.reduce((s,o)=>s+ordAmt(o)-(o.paid||0),0)+(cur&&idx<0?ordAmt(cur)-(cur.paid||0):0);
  return{count:all.length+(cur&&idx<0?1:0),priorDebt,totalAmt,totalDebt}}
+function custStats(name,cur){return partyStats('sales',name,cur)}
 function newOrder(){const o=curOrder;let body='';
  if(tab===0)body=`
   <div class="row"><span class="lb">${orderMode==='purchase'?'供应商':'客户'}</span><select onchange="curOrder.cust=this.value;cartCust=this.value">${opts([...new Set([o.cust,...(orderMode==='purchase'?DB.suppliers:DB.customers).map(c=>c.name)])],o.cust)}</select><button class="btn w" onclick="addParty('${orderMode==='purchase'?'suppliers':'customers'}')">＋新增</button></div>
-  <div class="row"><span class="lb">销售日期</span><span class="tag">今日</span><input type="date" value="${o.date}" onchange="curOrder.date=this.value"></div>
+  <div class="row"><span class="lb">${orderMode==='purchase'?'采购':'销售'}日期</span><span class="tag">今日</span><input type="date" value="${o.date}" onchange="curOrder.date=this.value"></div>
   <div class="row"><span class="lb">送货日期</span><input type="date" value="${o.deliverDate}" onchange="curOrder.deliverDate=this.value"></div>
   <div class="row"><span class="lb">计划收款日期</span><input type="date" value="${o.payDate}" onchange="curOrder.payDate=this.value"></div>
-  <div class="row"><span class="lb">销售单号</span><span style="flex:1;text-align:right">${o.no}</span></div>
+  <div class="row"><span class="lb">${orderMode==='purchase'?'采购':'销售'}单号</span><span style="flex:1;text-align:right">${o.no}</span></div>
   <div class="row"><b>产品列表（${o.items.length}）</b></div>
   <div class="row"><span class="lb">税率</span><span style="flex:1;text-align:right">0%　税额 0.00</span></div>
   <div class="row"><span class="lb">总金额</span><b style="flex:1;text-align:right">${money(ordAmt(o))}</b></div>
   <div class="row mut"><span>销售总数量 ${o.items.reduce((s,i)=>s+i.qty,0)}</span><span>送货总数量 ${o.items.reduce((s,i)=>s+i.thisDeliver,0)}</span></div>`;
- else if(tab===1)body=o.items.map((i,x)=>`<div class="pitem">${thumb(i)}<div style="flex:1"><b>${esc(i.name)}</b><br><span class="mut">单价${i.price} 销售:${i.qty}${i.unit} 送货:${i.thisDeliver}${i.unit}</span></div><b>${money(i.price*i.qty)}</b></div>`).join('');
+ else if(tab===1)body=o.items.map((i,x)=>`<div class="pitem" onclick="editOrderItem(${x})">${thumb(i)}<div style="flex:1"><b>${esc(i.name)}</b> <span class="blue">✎修改</span><br><span class="mut">单价${i.price} ${orderMode==='purchase'?'采购':'销售'}:${i.qty}${i.unit} ${orderMode==='purchase'?'本次到货':'本次送货'}:${i.thisDeliver}${i.unit}</span></div><b>${money(i.price*i.qty)}</b></div>`).join('')
+  +(DB.products.length?`<div class="row"><span class="lb">加产品</span><select id="ord_add_p">${DB.products.map(p=>`<option value="${p.id}">${esc(p.name)} ¥${p.price}/${p.unit}</option>`).join('')}</select><button class="btn" onclick="addOrderItem()">＋加入</button></div>`:'');
  else body=`
   <div class="row"><span class="lb">合同金额</span><b style="flex:1;text-align:right">${ordAmt(o).toFixed(2)}</b></div>
   <div class="row"><span class="lb">非产品费用</span><input type="number" step="0.01" value="${o.fee||0}" onchange="curOrder.fee=parseFloat(this.value)||0;render()"></div>
@@ -167,32 +197,70 @@ function newOrder(){const o=curOrder;let body='';
   <div class="row"><span class="lb">收款单号</span><span class="mut" style="flex:1;text-align:right">保存后自动生成</span></div>
   <div class="row"><span class="lb">图片</span><span class="mut" style="flex:1;text-align:right">上传图片</span></div>
   <div class="row"><span class="lb">附件</span><span style="flex:1;text-align:right;font-size:22px">＋</span></div>`;
- $('#app').innerHTML=top('新建销售单','sales','<button onclick="alert(\'保存后可分享图片/打印\')">🖨</button>')+tabsHtml()+body+`
- <div class="foot"><button class="btn w" style="flex:1" onclick="saveOrder(true)">保存为草稿</button><button class="btn" style="flex:1" onclick="saveOrder(false)">保存销售单</button></div>`+nav()}
-function saveOrder(draft){const o=curOrder;
- if(!draft&&!confirm('提示\n送货单号：'+'CK'+today().replaceAll('-','')+String((DB.seq.CK||0)+1).padStart(4,'0')+'\n送货日期：'+o.deliverDate))return;
- o.draft=draft;o.ck=draft?'':no('CK');o.sk=o.paid>0?no('SK'):'';
- o.items.forEach(i=>{const p=DB.products.find(p=>String(p.id)===String(i.pid));if(p)p.stock=(p.stock||0)-i.thisDeliver});
- if(!DB.orders.includes(o))DB.orders.unshift(o);if(o.paid>0)DB.txns.unshift({id:uid(),date:o.date,kind:'收入',amt:o.paid,note:'销售收款 '+o.no});
- save();cart=[];curOrder=o;go('docDetail')}
+ const isP=orderMode==='purchase';
+ $('#app').innerHTML=top((editingOrder?'修改':'新建')+(isP?'采购单':'销售单'),'sales','<button onclick="alert(\'保存后可分享图片/打印\')">🖨</button>')+tabsHtml()+body+`
+ <div class="foot">${editingOrder?`<button class="btn w" style="flex:1" onclick="cancelEditOrder()">取消修改</button><button class="btn" style="flex:1" onclick="saveOrder(false)">保存修改</button>`
+ :`<button class="btn w" style="flex:1" onclick="saveOrder(true)">保存为草稿</button><button class="btn" style="flex:1" onclick="saveOrder(false)">保存${isP?'采购':'销售'}单</button>`}</div>`+nav()}
+function applyStock(o,kind,sign){if(o.draft)return;o.items.forEach(i=>{const p=DB.products.find(p=>String(p.id)===String(i.pid));
+ if(p)p.stock=(p.stock||0)+sign*(kind==='purchase'?1:-1)*(i.thisDeliver||0)})}
+function syncOrderTxn(o,kind){DB.txns=DB.txns.filter(t=>t.orderNo!==o.no&&!(t.note&&t.note.includes(o.no)));
+ if(!o.draft&&(o.paid||0)>0)DB.txns.unshift({id:uid(),date:o.date,kind:kind==='purchase'?'费用':'收入',amt:o.paid,
+  note:(kind==='purchase'?'采购付款 ':'销售收款 ')+o.no,orderNo:o.no})}
+function saveOrder(draft){const o=curOrder,kind=curKind,list=kind==='purchase'?DB.purchases:DB.orders;
+ if(editingOrder){if(!o.items.length)return alert('单里没产品了，要删整单请回详情页删除');
+  const old=editingOrder.old;applyStock(old,kind,-1);
+  o.draft=old.draft&&draft!==false?old.draft:false;
+  if(!o.draft&&!o.ck&&kind==='sales')o.ck=no('CK');
+  if((o.paid||0)>0&&!o.sk)o.sk=no('SK');if(!(o.paid>0))o.sk='';
+  const idx=list.findIndex(x=>x.no===old.no);if(idx>=0)list[idx]=o;else list.unshift(o);
+  applyStock(o,kind,1);syncOrderTxn(o,kind);editingOrder=null;save();cart=[];curOrder=o;docTab=kind==='purchase'?1:0;go('docDetail');return}
+ if(!draft&&kind==='sales'&&!confirm('提示\n送货单号：'+'CK'+today().replaceAll('-','')+String((DB.seq.CK||0)+1).padStart(4,'0')+'\n送货日期：'+o.deliverDate))return;
+ o.draft=draft;o.ck=(!draft&&kind==='sales')?no('CK'):'';o.sk=(!draft&&o.paid>0)?no('SK'):'';
+ list.unshift(o);applyStock(o,kind,1);syncOrderTxn(o,kind);
+ save();cart=[];curOrder=o;docTab=kind==='purchase'?1:0;go('docDetail')}
+function editOrder(){const kind=curKind,list=kind==='purchase'?DB.purchases:DB.orders;
+ const orig=list.find(x=>x.no===curOrder.no)||curOrder;
+ editingOrder={kind,old:JSON.parse(JSON.stringify(orig))};
+ curOrder=JSON.parse(JSON.stringify(orig));orderMode=kind;tab=0;go('newOrder')}
+function cancelEditOrder(){const kind=editingOrder?editingOrder.kind:curKind;editingOrder=null;
+ const list=kind==='purchase'?DB.purchases:DB.orders;curOrder=list.find(x=>x.no===curOrder.no)||curOrder;go('docDetail')}
+let editOrderIdx=-1;
+function editOrderItem(x){editOrderIdx=x;const i=curOrder.items[x];$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="pitem">${thumb(i)}<b style="flex:1">${esc(i.name)}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">单价</span><input id="e_price" type="number" step="0.01" value="${i.price}" style="color:#ff4d4f;font-size:20px" oninput="sheetAmt()"></div>
+ <div class="row"><span class="lb">单位</span><select id="e_unit">${opts([...new Set([i.unit,...UNITS])],i.unit)}</select></div>
+ <div class="row"><span class="lb">规格型号</span><select id="e_spec_sel" onchange="document.getElementById('e_spec').value=this.value">${specOpts(i.spec||'')}</select><input id="e_spec" value="${esc(i.spec||'')}" placeholder="或手动填" style="flex:0 0 90px"></div>
+ ${qtyRow(curKind==='purchase'?'采购数量':'销售数量','e_qty',i.qty)}${qtyRow(curKind==='purchase'?'到货数量':'送货数量','e_deliver',i.deliver)}${qtyRow(curKind==='purchase'?'本次到货':'本次送货','e_this',i.thisDeliver,true)}
+ <div class="row"><span class="lb">备注</span><input id="e_note" value="${esc(i.note||'')}"></div>
+ <div class="row"><button class="btn r" style="flex:1" onclick="delOrderItem()">从单里删除这个产品</button></div>
+ <div class="foot" style="bottom:0"><span class="amt" id="e_amt"></span><button class="btn" style="flex:1" onclick="saveOrderItem()">保存</button></div>`;sheetAmt()}
+function saveOrderItem(){Object.assign(curOrder.items[editOrderIdx],{price:parseFloat($('#e_price').value)||0,unit:$('#e_unit').value,
+ spec:$('#e_spec').value,qty:parseFloat($('#e_qty').value)||0,deliver:parseFloat($('#e_deliver').value)||0,
+ thisDeliver:parseFloat($('#e_this').value)||0,note:$('#e_note').value});closeSheet();render()}
+function delOrderItem(){if(!confirm('从单里删除这个产品？保存修改后库存自动重算。'))return;
+ curOrder.items.splice(editOrderIdx,1);closeSheet();render()}
+function addOrderItem(){const p=DB.products.find(x=>String(x.id)===document.getElementById('ord_add_p').value);if(!p)return;
+ curOrder.items.push({pid:p.id,name:p.name,img:p.img||'',price:p.price,unit:p.unit,spec:p.spec||'',qty:1000,deliver:0,thisDeliver:1000,note:''});render()}
+
 function cnMoney(n){const d='零壹贰叁肆伍陆柒捌玖',u=['','拾','佰','仟'],U=['','万','亿'];let s='',int=Math.floor(n),dec=Math.round((n-int)*100);
  if(!int)s='零';let parts=[];while(int>0){parts.push(int%10000);int=Math.floor(int/10000)}
  parts.reverse().forEach((p,pi)=>{let t='';String(p).padStart(4,'0').split('').forEach((c,i)=>{if(c!=='0')t+=d[c]+u[3-i];else if(t&&!t.endsWith('零'))t+='零'});s+=t.replace(/零$/,'')+U[parts.length-1-pi]});
  s+='元';if(!dec)s+='整';else{if(dec>=10)s+=d[Math.floor(dec/10)]+'角';if(dec%10)s+=d[dec%10]+'分'}return s}
-function slipHtml(o){const s=DB.settings,amt=ordAmt(o),cs=custStats(o.cust,o);
- return `<div class="slip"><h2>${esc(s.shop)}</h2><h3>销售单</h3>
- <div style="display:flex;justify-content:space-between"><span>NO.${o.no}<br>客户：${esc(o.cust)}</span><span>销售日期：${o.date}</span></div>
+function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',cs=partyStats(curKind,o.cust,o);
+ return `<div class="slip"><h2>${esc(s.shop)}</h2><h3>${isP?'采购单':'销售单'}</h3>
+ <div style="display:flex;justify-content:space-between"><span>NO.${o.no}<br>${isP?'供应商':'客户'}：${esc(o.cust)}</span><span>${isP?'采购':'销售'}日期：${o.date}</span></div>
  <table><tr><th>编号</th><th>产品</th><th>规格型号</th><th>单位</th><th>总数量</th><th>单价</th><th>金额</th><th>备注</th></tr>
  ${o.items.map((i,x)=>`<tr><td>${x+1}</td><td>${esc(i.name)}</td><td>${esc(i.spec||'')}</td><td>${i.unit}</td><td>${i.qty}</td><td>${i.price}</td><td>${(i.price*i.qty).toFixed(2)}</td><td>${esc(i.note||'')}</td></tr>`).join('')}
  <tr><td></td><td>合计</td><td></td><td></td><td>${o.items.reduce((a,i)=>a+i.qty,0)}</td><td></td><td>${amt.toFixed(2)}</td><td></td></tr></table>
  <p>送货金额：${amt.toFixed(2)}　合计金额：${cnMoney(amt)} ${amt.toFixed(2)}</p>
- <p>收款记录：已收款：${(o.paid||0).toFixed(2)} 未收款：${(amt-o.paid).toFixed(2)}<br>上期欠款：${cs.priorDebt.toFixed(2)} ＋ 本单未收：${(amt-o.paid).toFixed(2)} ＝ <b>累计欠款：${cs.totalDebt.toFixed(2)}</b><br>该客户累计金额：${cs.totalAmt.toFixed(2)}（共${cs.count}单）</p>
+ <p>${isP?'付款':'收款'}记录：已${isP?'付':'收'}款：${(o.paid||0).toFixed(2)} 未${isP?'付':'收'}款：${(amt-o.paid).toFixed(2)}<br>上期${isP?'应付':'欠款'}：${cs.priorDebt.toFixed(2)} ＋ 本单未${isP?'付':'收'}：${(amt-o.paid).toFixed(2)} ＝ <b>累计${isP?'应付':'欠款'}：${cs.totalDebt.toFixed(2)}</b><br>该${isP?'供应商':'客户'}累计金额：${cs.totalAmt.toFixed(2)}（共${cs.count}单）</p>
  <table><tr><th>收款日期</th><th>收款账户</th><th>收款金额</th><th>备注</th><th>收款单号</th></tr>
  <tr><td>${o.date}</td><td>${o.account}</td><td>${(o.paid||0).toFixed(2)}</td><td></td><td>${o.sk||''}</td></tr></table>
  <p class="mut">订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</p>
  <p style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</p></div>`}
-function docDetail(){const o=curOrder;$('#app').innerHTML=top('销售单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
- <div class="foot" style="overflow:auto"><button class="btn w" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button><button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button><button class="btn g" onclick="alert('已生成采购单草稿')">生成采购单</button><button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button></div>`+nav()}
+function docDetail(){const o=curOrder,isP=curKind==='purchase';$('#app').innerHTML=top((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)+`
+ <div class="foot" style="overflow:auto"><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button></div>`+nav()}
+
 function slipCanvas(o){const W=900,rows=o.items.length,H=640+rows*44,sc=2;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.textAlign='center';
@@ -234,39 +302,57 @@ async function shareSlipImage(){const o=curOrder;const cv=slipCanvas(o);
  saveSlipImage()}
 function shareDoc(){const o=curOrder;const txt=`${DB.settings.shop}销售单 ${o.no} 客户${o.cust} 金额${money(ordAmt(o))} 已收${money(o.paid)}`;
  if(navigator.share)navigator.share({title:'销售单',text:txt});else{navigator.clipboard&&navigator.clipboard.writeText(txt);alert('单据文字已复制，可粘贴发微信；截图本页可发图片')}}
-function delOrder(){if(confirm('删除这张单？')){DB.orders=DB.orders.filter(x=>x!==curOrder);save();go('docs')}}
-function copyOrder(){cart=JSON.parse(JSON.stringify(curOrder.items));cartCust=curOrder.cust;go('sales')}
+function delOrder(){const kind=curKind,list=kind==='purchase'?DB.purchases:DB.orders;
+ const o=list.find(x=>x.no===curOrder.no)||curOrder;
+ if(!confirm('删除这张'+(kind==='purchase'?'采购':'销售')+'单？库存和'+(kind==='purchase'?'应付':'欠款')+'会自动重算，收款记录一并删。'))return;
+ applyStock(o,kind,-1);DB.txns=DB.txns.filter(t=>t.orderNo!==o.no&&!(t.note&&t.note.includes(o.no)));
+ if(kind==='purchase')DB.purchases=DB.purchases.filter(x=>x.no!==o.no);else DB.orders=DB.orders.filter(x=>x.no!==o.no);
+ save();docTab=kind==='purchase'?1:0;go('docs')}
+function copyOrder(){cart=JSON.parse(JSON.stringify(curOrder.items));cartCust=curOrder.cust;orderMode=curKind;go('sales')}
 function makeReturn(){DB.returns.unshift({id:uid(),date:today(),cust:curOrder.cust,amt:ordAmt(curOrder),no:curOrder.no});save();alert('退货单已生成')}
 let docCust='全部';
-function docs(){const names=['全部',...new Set(DB.orders.map(o=>o.cust))];
- const list=DB.orders.filter(o=>docCust==='全部'||o.cust===docCust);
+function docs(){const isP=docTab===1,list0=isP?DB.purchases:DB.orders;
+ const names=['全部',...new Set(list0.map(o=>o.cust))];if(!names.includes(docCust))docCust='全部';
+ const list=list0.filter(o=>docCust==='全部'||o.cust===docCust);
  const tot=list.reduce((s,o)=>s+ordAmt(o),0),debt=list.filter(o=>!o.draft).reduce((s,o)=>s+ordAmt(o)-(o.paid||0),0);
- $('#app').innerHTML=`<div class="top"><span style="flex:1;text-align:center;cursor:pointer;${docTab===0?'text-decoration:underline':''}" onclick="docTab=0;render()">销售单</span><span style="flex:1;text-align:center;cursor:pointer;${docTab===1?'text-decoration:underline':''}" onclick="docTab=1;render()">送货单</span></div>
- <div class="row"><span class="lb">客户筛选</span><select onchange="docCust=this.value;render()">${opts(names,docCust)}</select></div>
- <div class="row"><b style="flex:1">销售记录 ${list.length}单</b><span>累计金额 <b>${money(tot)}</b></span><span class="red">累计欠款 ${money(debt)}</span></div>
- ${list.map(o=>{const x=DB.orders.indexOf(o),cs=custStats(o.cust,o);return `<div class="card" onclick="curOrder=DB.orders[${x}];go('docDetail')"><b>${esc(o.cust)}</b> <span class="mut">${docTab?(o.ck||'未送货'):o.no}</span> ${o.draft?'<span class="tag">草稿</span>':'<span class="tag">未打印</span>'}<br><span class="mut">${o.date} · ${o.items.map(i=>esc(i.name)).join('、')}</span><div style="display:flex;gap:12px;flex-wrap:wrap"><b>本单 ${money(ordAmt(o))}</b>${ordAmt(o)-o.paid>0?`<span class="red">未收款 ${money(ordAmt(o)-o.paid)}</span>`:'<span class="blue">已收款</span>'}<span class="mut">上期欠款 ${money(cs.priorDebt)}</span><b class="red">累计欠款 ${money(cs.totalDebt)}</b><span class="mut">客户累计 ${money(cs.totalAmt)}/${cs.count}单</span></div></div>`}).join('')||'<div class="card mut">还没有销售记录，开完单保存后在这里看</div>'}`+nav()}
+ $('#app').innerHTML=`<div class="top">${['销售单','采购单','送货单'].map((t,i)=>`<span style="flex:1;text-align:center;cursor:pointer;${docTab===i?'text-decoration:underline':''}" onclick="docTab=${i};docCust='全部';render()">${t}</span>`).join('')}</div>
+ <div class="row"><span class="lb">${isP?'供应商':'客户'}筛选</span><select onchange="docCust=this.value;render()">${opts(names,docCust)}</select></div>
+ <div class="row"><b style="flex:1">${isP?'采购':'销售'}记录 ${list.length}单</b><span>累计金额 <b>${money(tot)}</b></span><span class="red">累计${isP?'应付':'欠款'} ${money(debt)}</span></div>
+ ${list.map(o=>{const x=list0.indexOf(o),cs=partyStats(isP?'purchase':'sales',o.cust,o);return `<div class="card" onclick="curKind='${isP?'purchase':'sales'}';curOrder=(curKind==='purchase'?DB.purchases:DB.orders)[${x}];go('docDetail')"><b>${esc(o.cust)}</b> <span class="mut">${docTab===2?(o.ck||'未送货'):o.no}</span> ${o.draft?'<span class="tag">草稿</span>':'<span class="tag">未打印</span>'} <span class="blue">✎点开可修改</span><br><span class="mut">${o.date} · ${o.items.map(i=>esc(i.name)).join('、')}</span><div style="display:flex;gap:12px;flex-wrap:wrap"><b>本单 ${money(ordAmt(o))}</b>${ordAmt(o)-o.paid>0?`<span class="red">未${isP?'付':'收'}款 ${money(ordAmt(o)-o.paid)}</span>`:`<span class="blue">已${isP?'付':'收'}款</span>`}<span class="mut">上期${isP?'应付':'欠款'} ${money(cs.priorDebt)}</span><b class="red">累计${isP?'应付':'欠款'} ${money(cs.totalDebt)}</b><span class="mut">累计 ${money(cs.totalAmt)}/${cs.count}单</span></div></div>`}).join('')||'<div class="card mut">还没有'+(isP?'采购':'销售')+'记录，开完单保存后在这里看</div>'}`+nav()}
+
 function listPage(){const k=listKind,titles={customers:'客户',suppliers:'供应商',products:'产品',returns:'退货'};
  let body='';
- if(k==='products')body=`<div style="display:flex"><div class="cats">${['全部',...DB.cats].map(c=>`<div class="${c===selCat||(c==='全部'&&selCat==='交易记录')?'on':''}" onclick="selCat='${c==='全部'?'交易记录':c}';render()">${c}</div>`).join('')}<div class="blue" onclick="addCat()">＋分类</div></div>
-  <div class="plist"><div class="row"><b style="flex:1">${selCat==='交易记录'?'全部产品':selCat}</b><button class="btn w" onclick="addCat()">＋新增分类</button></div>${DB.products.filter(p=>selCat==='交易记录'||p.cat===selCat).map(p=>`<div class="pitem">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="price">售价 ¥${p.price}</span><span class="mut">/${p.unit} 库存${p.stock||0}</span></div></div>`).join('')||'<div class="card mut">还没产品，点新增</div>'}</div></div>`;
- else if(k==='customers'||k==='suppliers'){const arr=DB[k];body=arr.map(c=>{const debt=k==='customers'?DB.orders.filter(o=>o.cust===c.name).reduce((s,o)=>s+ordAmt(o)-o.paid,0):0;
-  const cs=k==='customers'?custStats(c.name):null;
-  return `<div class="row" onclick="${k==='customers'?`docCust='${esc(c.name)}';go('docs')`:''}"><b style="flex:1">${esc(c.name)}</b><span class="mut">${esc(c.phone||'')}</span>${cs?`<span class="mut">累计 ${money(cs.totalAmt)}/${cs.count}单</span>`:''}${debt?`<span class="red">累计欠款 ${money(debt)}</span>`:''}</div>`}).join('')}
+ if(k==='products')body=`<div style="display:flex"><div class="cats">${['全部',...DB.cats].map(c=>`<div class="${c===selCat||(c==='全部'&&selCat==='交易记录')?'on':''}" onclick="selCat='${c==='全部'?'交易记录':c}';render()">${c}${c!=='全部'?` <span class="blue" onclick="event.stopPropagation();catForm('${c}')">✎</span>`:''}</div>`).join('')}<div class="blue" onclick="addCat()">＋分类</div></div>
+  <div class="plist"><div class="row"><b style="flex:1">${selCat==='交易记录'?'全部产品':selCat}</b><button class="btn w" onclick="addCat()">＋新增分类</button></div>${DB.products.filter(p=>selCat==='交易记录'||p.cat===selCat).map(p=>`<div class="pitem" onclick="productForm('${p.id}')">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b> <span class="blue">✎修改</span><br><span class="price">售价 ¥${p.price}</span><span class="mut">/${p.unit} 库存${p.stock||0}</span></div></div>`).join('')||'<div class="card mut">还没产品，点新增</div>'}</div></div>`;
+ else if(k==='customers'||k==='suppliers'){const arr=DB[k];body=arr.map((c,ci)=>{const isSup=k==='suppliers';
+  const cs=partyStats(isSup?'purchase':'sales',c.name);
+  return `<div class="row"><div style="flex:1" onclick="partyForm('${k}',DB.${k}[${ci}])"><b>${esc(c.name)}</b> <span class="blue">✎修改</span><br><span class="mut">${esc(c.phone||'')} 累计 ${money(cs.totalAmt)}/${cs.count}单</span>${cs.totalDebt?`<br><span class="red">累计${isSup?'应付':'欠款'} ${money(cs.totalDebt)}</span>`:''}</div>
+  <button class="btn w" onclick="docCust='${esc(c.name)}';docTab=${isSup?1:0};go('docs')">看单据</button></div>`}).join('')}
+
  else body=DB.returns.map(r=>`<div class="row"><span style="flex:1">${esc(r.cust)} ${r.no}</span><b>${money(r.amt)}</b><span class="mut">${r.date}</span></div>`).join('')||'<div class="card mut">还没有退货单</div>';
  $('#app').innerHTML=top(titles[k],'home',`<button onclick="addThing('${k}')">新增</button>`)+body+nav()}
 function addThing(k){if(k==='products')return addProduct();
  addParty(k)}
-function addProduct(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
- <div class="row"><b style="flex:1">新增产品</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
- <div class="row"><span class="lb">产品名称</span><input id="p_name" placeholder="如 双链2个方块"></div>
- <div class="row"><span class="lb">分类</span><select id="p_cat">${opts(DB.cats,selCat!=='交易记录'?selCat:DB.cats[0])}</select><button class="btn w" onclick="addCatForm()">＋新分类</button></div>
- <div class="row"><span class="lb">单位</span><select id="p_unit">${opts(UNITS,'条')}</select></div>
- <div class="row"><span class="lb">规格型号</span><select id="p_spec_sel" onchange="document.getElementById('p_spec').value=this.value">${specOpts('')}</select><input id="p_spec" placeholder="或手动填" style="flex:0 0 90px"></div>
- <div class="row"><span class="lb">售价</span><input id="p_price" type="number" step="0.01" placeholder="0.87"></div>
+let editProdId=null;
+function addProduct(){productForm(null)}
+function productForm(pid){const p=pid?DB.products.find(x=>String(x.id)===String(pid)):null;editProdId=p?p.id:null;
+ $('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${p?'修改产品':'新增产品'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ ${p?`<div class="pitem">${thumb(p)}<div class="mut">改名/改价只影响以后开单，旧单据保持原样；库存可直接改数纠正。</div></div>`:''}
+ <div class="row"><span class="lb">产品名称</span><input id="p_name" placeholder="如 双链2个方块" value="${esc(p?p.name:'')}"></div>
+ <div class="row"><span class="lb">分类</span><select id="p_cat">${opts(DB.cats,p?p.cat:(selCat!=='交易记录'?selCat:DB.cats[0]))}</select><button class="btn w" onclick="addCatForm()">＋新分类</button></div>
+ <div class="row"><span class="lb">单位</span><select id="p_unit">${opts([...new Set([p?p.unit:'条',...UNITS])],p?p.unit:'条')}</select></div>
+ <div class="row"><span class="lb">规格型号</span><select id="p_spec_sel" onchange="document.getElementById('p_spec').value=this.value">${specOpts(p?p.spec||'':'')}</select><input id="p_spec" placeholder="或手动填" style="flex:0 0 90px" value="${esc(p?p.spec||'':'')}"></div>
+ <div class="row"><span class="lb">售价</span><input id="p_price" type="number" step="0.01" placeholder="0.87" value="${p?p.price:''}"></div>
  ${qtyChips('p_stock')}
- <div class="row"><span class="lb">库存数量</span><input id="p_stock" type="number" value="0"></div>
+ <div class="row"><span class="lb">库存数量</span><input id="p_stock" type="number" value="${p?p.stock||0:0}"></div>
  <div class="row"><span class="lb">产品图片</span><input id="p_img" type="file" accept="image/*" style="text-align:left"></div>
+ ${p?`<div class="row"><button class="btn r" style="flex:1" onclick="deleteProduct()">删除这个产品</button></div>`:''}
  <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveProduct()">保存产品</button></div>`}
+function deleteProduct(){const p=DB.products.find(x=>String(x.id)===String(editProdId));if(!p)return;
+ if(!confirm('删除产品「'+p.name+'」？旧单据里的记录还在，只是以后不能再选它开单。'))return;
+ DB.products=DB.products.filter(x=>x!==p);delete DB.lastPrice[p.id];save();closeSheet();render()}
+
 function addCatForm(){let r=document.getElementById('newcat_row');
  if(!r){r=document.createElement('div');r.id='newcat_row';r.className='row';
   r.innerHTML='<span class="lb">新分类名</span><input id="p_newcat" placeholder="输入后点保存"><button class="btn" onclick="saveCatForm()">保存</button>';
@@ -277,30 +363,49 @@ function saveCatForm(){const c=document.getElementById('p_newcat').value.trim();
  const sel=document.getElementById('p_cat');sel.innerHTML=opts(DB.cats,c);sel.value=c;
  document.getElementById('newcat_row').remove();alert('分类已保存：'+c)}
 function saveProduct(){const name=document.getElementById('p_name').value.trim();if(!name)return alert('填产品名称');
- const prod={id:uid(),name,price:parseFloat(document.getElementById('p_price').value)||0,unit:document.getElementById('p_unit').value,
- cat:document.getElementById('p_cat').value,spec:document.getElementById('p_spec').value,stock:parseFloat(document.getElementById('p_stock').value)||0,img:''};
+ const vals={name,price:parseFloat(document.getElementById('p_price').value)||0,unit:document.getElementById('p_unit').value,
+ cat:document.getElementById('p_cat').value,spec:document.getElementById('p_spec').value,stock:parseFloat(document.getElementById('p_stock').value)||0};
  const f=document.getElementById('p_img').files[0];
- const done=()=>{DB.products.push(prod);DB.lastPrice[prod.id]=prod.price;save();closeSheet();render()};
- if(f){const r=new FileReader();r.onload=()=>{prod.img=r.result;done()};r.readAsDataURL(f)}else done()}
-function stock(){$('#app').innerHTML=top('库存','home')+DB.products.map(p=>`<div class="pitem">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b><br><span class="mut">${p.cat}</span></div><b class="${p.stock<=0?'red':''}">${p.stock||0}${p.unit}</b></div>`).join('')+nav()}
+ const done=img=>{if(editProdId!=null){const p=DB.products.find(x=>String(x.id)===String(editProdId));
+    if(p){Object.assign(p,vals);if(img)p.img=img;DB.lastPrice[p.id]=p.price}}
+   else{const prod={id:uid(),img:img||'',...vals};DB.products.push(prod);DB.lastPrice[prod.id]=prod.price}
+   save();closeSheet();render()};
+ if(f){const r=new FileReader();r.onload=()=>done(r.result);r.readAsDataURL(f)}else done(null)}
+
+function stock(){$('#app').innerHTML=top('库存','home')+DB.products.map(p=>`<div class="pitem" onclick="productForm('${p.id}')">${thumb(p)}<div style="flex:1"><b>${esc(p.name)}</b> <span class="blue">✎修改</span><br><span class="mut">${p.cat}</span></div><b class="${p.stock<=0?'red':''}">${p.stock||0}${p.unit}</b></div>`).join('')+nav()}
 function expense(){$('#app').innerHTML=top('费用收入','home','<button onclick="addTxn()">新增</button>')+
- DB.txns.map(t=>`<div class="row"><span style="flex:1">${esc(t.note)}<br><span class="mut">${t.date}</span></span><b class="${t.kind==='收入'?'blue':'red'}">${t.kind==='收入'?'+':'−'}${money(t.amt)}</b></div>`).join('')+nav()}
-function addTxn(){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
- <div class="row"><b style="flex:1">新增费用收入</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
- <div class="row"><span class="lb">类型</span><select id="t_kind">${opts(['收入','费用'],'收入')}</select></div>
- <div class="row"><span class="lb">类别</span><select id="t_cat">${opts(['销售收款','运费','房租','人工','进货','水电','其他'],'其他')}</select></div>
- <div class="row"><span class="lb">账户</span><select id="t_acc">${opts(ACCOUNTS,'现金')}</select></div>
- <div class="row"><span class="lb">金额</span><input id="t_amt" type="number" step="0.01"></div>
- <div class="row"><span class="lb">备注</span><input id="t_note" placeholder="可空"></div>
+ DB.txns.map((t,ti)=>`<div class="row" onclick="txnForm(${ti})"><span style="flex:1">${esc(t.note)} <span class="blue">✎修改</span><br><span class="mut">${t.date}${t.orderNo?' · 单据收款，改单据自动同步':''}</span></span><b class="${t.kind==='收入'?'blue':'red'}">${t.kind==='收入'?'+':'−'}${money(t.amt)}</b></div>`).join('')+nav()}
+let editTxnIdx=-1;
+function addTxn(){txnForm(-1)}
+function txnForm(ti){editTxnIdx=ti;const t=ti>=0?DB.txns[ti]:null;
+ if(t&&(t.orderNo||/^(销售收款|采购付款) /.test(t.note||''))){const no=t.orderNo||t.note.split(' ')[1];
+  const isP=no.startsWith('CG');const list=isP?DB.purchases:DB.orders;const o=list.find(x=>x.no===no);
+  if(o&&confirm('这是单据'+(isP?'付款':'收款')+'，在单据里改金额会自动同步到这里。去改单据？')){
+   curKind=isP?'purchase':'sales';curOrder=o;editOrder()}return}
+ const parts=t?(t.note||'').split('·'):[];
+ $('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${t?'修改':'新增'}费用收入</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+ <div class="row"><span class="lb">类型</span><select id="t_kind">${opts(['收入','费用'],t?t.kind:'收入')}</select></div>
+ <div class="row"><span class="lb">类别</span><select id="t_cat">${opts(['销售收款','运费','房租','人工','进货','水电','其他'],parts[0]||'其他')}</select></div>
+ <div class="row"><span class="lb">账户</span><select id="t_acc">${opts(ACCOUNTS,parts[1]||'现金')}</select></div>
+ <div class="row"><span class="lb">日期</span><input id="t_date" type="date" value="${t?t.date:today()}"></div>
+ <div class="row"><span class="lb">金额</span><input id="t_amt" type="number" step="0.01" value="${t?t.amt:''}"></div>
+ <div class="row"><span class="lb">备注</span><input id="t_note" placeholder="可空" value="${esc(t&&parts.length<2?t.note:'')}"></div>
+ ${t?`<div class="row"><button class="btn r" style="flex:1" onclick="deleteTxn()">删除这条</button></div>`:''}
  <div class="foot" style="bottom:0"><button class="btn" style="flex:1" onclick="saveTxn()">保存</button></div>`}
 function saveTxn(){const kind=document.getElementById('t_kind').value,amt=parseFloat(document.getElementById('t_amt').value)||0;
  const note=document.getElementById('t_note').value||document.getElementById('t_cat').value+'·'+document.getElementById('t_acc').value;
- DB.txns.unshift({id:uid(),date:today(),kind,amt,note});save();closeSheet();render()}
+ const date=document.getElementById('t_date').value||today();
+ if(editTxnIdx>=0&&DB.txns[editTxnIdx])Object.assign(DB.txns[editTxnIdx],{date,kind,amt,note});
+ else DB.txns.unshift({id:uid(),date,kind,amt,note});
+ save();closeSheet();render()}
+function deleteTxn(){if(!confirm('删除这条费用收入？'))return;DB.txns.splice(editTxnIdx,1);save();closeSheet();render()}
+
 function data(){const sales=DB.orders.reduce((s,o)=>s+ordAmt(o),0),paid=DB.orders.reduce((s,o)=>s+(o.paid||0),0);
  const todaySales=DB.orders.filter(o=>o.date===today()).reduce((s,o)=>s+ordAmt(o),0);
  $('#app').innerHTML=top('数据')+`<div class="kpi"><div>今日销售<b>${money(todaySales)}</b></div><div>累计销售<b>${money(sales)}</b></div>
  <div>已收款<b>${money(paid)}</b></div><div>未收款<b class="red">${money(sales-paid)}</b></div>
- <div>产品数<b>${DB.products.length}</b></div><div>单据数<b>${DB.orders.length}</b></div></div>`+nav()}
+ <div>产品数<b>${DB.products.length}</b></div><div>单据数<b>${DB.orders.length+DB.purchases.length}</b></div></div>`+nav()}
 function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerHTML=top('我的')+`
  ${[['shop','店铺名'],['phone','订货电话'],['qq','订货QQ'],['addr','订货地址'],['maker','制单人']].map(x=>`<div class="row"><span class="lb">${x[1]}</span><input value="${esc(s[x[0]])}" onchange="DB.settings.${x[0]}=this.value;save()"></div>`).join('')}
  <div class="card"><b>💾 备份（不用账号，立刻能用）</b><div class="mut" style="margin:8px 0">导出一个备份文件存到微信/电脑，删了软件、换手机都能导入恢复。建议每周导一次。</div>
