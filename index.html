@@ -412,11 +412,11 @@ function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerH
  <div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="exportBackup()">导出备份</button><button class="btn w" style="flex:1" onclick="document.getElementById('impFile').click()">导入备份</button></div>
  <input type="file" id="impFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)"></div>
  <div class="card"><b>☁️ 谷歌账号云保存（Firebase 免费）</b>
- <div class="mut" style="margin:8px 0">${ses?('已登录谷歌账号：'+esc(ses.email)+'，改动自动上传，换手机登录同一谷歌账号自动下载。'):'用你的谷歌账号登录，账自动存谷歌云端，删软件、换手机都不丢。没网先存手机，有网自动补传。'}</div>
+ <div class="mut" style="margin:8px 0">${ses?('已登录谷歌账号：'+esc(ses.email)+'，改动自动上传，换手机登录同一谷歌账号自动下载。'):'云保存已开通好，不用粘贴配置。点下面用 jiedafuliao@gmail.com 登录，账自动存谷歌云端，删软件、换手机都不丢。没网先存手机，有网自动补传。'}</div>
  ${ses?`<div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="cloudSync(true)">立即同步</button><button class="btn w" style="flex:1" onclick="cloudLogout()">退出登录</button></div>`
  :`<button class="btn" style="width:100%" onclick="cloudLogin()">用谷歌账号登录</button>`}
  <div class="mut" id="cloudStatus" style="margin-top:8px">${esc(localStorage.getItem('jieda_cloud_status')||'')}</div>
- <details style="margin-top:10px" ${cfg.apiKey?'':'open'}><summary class="blue">第一次用？先开通云保存（免费，约5分钟）</summary>
+ <details style="margin-top:10px" ${cfg.apiKey?'':'open'}><summary class="blue">云保存说明（已预置配置，只允许 jiedafuliao@gmail.com）</summary>
  <div class="mut" style="line-height:1.9;margin-top:8px">
  1. 电脑打开 console.firebase.google.com，用谷歌账号登录，点「创建项目」，名字填 jieda-kaidan，一路下一步创建（免费，不用绑卡）<br>
  2. 左边点「构建 → Authentication → 开始使用 → 登录方法」，启用 Google，保存<br>
@@ -425,7 +425,7 @@ function me(){const s=DB.settings,cfg=cloudCfg(),ses=cloudSes();$('#app').innerH
  <textarea readonly rows="6" style="width:100%;font-size:12px" onclick="this.select()">rules_version = '2';
  service cloud.firestore {
    match /databases/{database}/documents {
-     match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }
+     match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid && request.auth.token.email == 'jiedafuliao@gmail.com'; }
    }
  }</textarea>
  5. 左上角齿轮「项目设置」，往下拉点网页图标 &lt;/&gt; 注册应用，名字填 jieda，注册后会显示一段 firebaseConfig，整段复制粘贴到下面框里，点保存<br>
@@ -445,7 +445,9 @@ function importBackup(inp){const f=inp.files[0];if(!f)return;const r=new FileRea
   DB=d;DB.lastPrice=DB.lastPrice||{};save();render();alert('导入成功，账回来了')}catch(e){alert('这个文件不是杰达开单备份，导入失败')}};
  r.readAsText(f);inp.value=''}
 // ===== Firebase 谷歌云保存 =====
-const cloudCfg=()=>JSON.parse(localStorage.getItem('jieda_cloud_cfg')||'{}');
+const DEFAULT_CLOUD_CFG={apiKey:'AIzaSyBSKwG9C_LRylBS2g63Rpzf5vXD8fMxX3U',authDomain:'jieda-kaidan.firebaseapp.com',projectId:'jieda-kaidan',storageBucket:'jieda-kaidan.firebasestorage.app',messagingSenderId:'184734413350',appId:'1:184734413350:web:787fc678a103bf028b2ce7'};
+const CLOUD_ALLOWED_EMAIL='jiedafuliao@gmail.com';
+const cloudCfg=()=>({...JSON.parse(localStorage.getItem('jieda_cloud_cfg')||'{}'),...DEFAULT_CLOUD_CFG});
 const cloudSes=()=>JSON.parse(localStorage.getItem('jieda_cloud_ses')||'null');
 function cloudStatus(t){localStorage.setItem('jieda_cloud_status',t);const el=document.getElementById('cloudStatus');if(el)el.textContent=t}
 function saveCloudCfg(){const raw=document.getElementById('cfg_text').value;
@@ -456,16 +458,17 @@ function saveCloudCfg(){const raw=document.getElementById('cfg_text').value;
 let fbApp=null;
 function fb(){const cfg=cloudCfg();if(!cfg.apiKey||typeof firebase==='undefined')return null;
  if(!fbApp){fbApp=firebase.apps.length?firebase.app():firebase.initializeApp(cfg);
-  firebase.auth().onAuthStateChanged(u=>{if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));cloudSync(false)}
+  firebase.auth().onAuthStateChanged(u=>{if(u&&u.email!==CLOUD_ALLOWED_EMAIL){localStorage.removeItem('jieda_cloud_ses');cloudStatus('这个谷歌账号不能用，请用 jiedafuliao@gmail.com 登录');firebase.auth().signOut()}else if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));cloudSync(false)}
    else localStorage.removeItem('jieda_cloud_ses')})}
  return fbApp}
-async function cloudLogin(){if(!fb())return alert('先按下面步骤开通，把 firebaseConfig 粘贴保存');
+async function cloudLogin(){if(!fb())return alert('云保存没加载好，检查网络后重试');
  cloudStatus('正在打开谷歌登录…');
- try{const provider=new firebase.auth.GoogleAuthProvider();
+ try{const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({login_hint:CLOUD_ALLOWED_EMAIL});
   try{await firebase.auth().signInWithPopup(provider)}
   catch(e){if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment')await firebase.auth().signInWithRedirect(provider);else throw e}
   const u=firebase.auth().currentUser;
-  if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));render();await cloudSync(true)}
+  if(u&&u.email!==CLOUD_ALLOWED_EMAIL){await firebase.auth().signOut();localStorage.removeItem('jieda_cloud_ses');cloudStatus('这个谷歌账号不能用，请用 jiedafuliao@gmail.com 登录');alert('这个谷歌账号不能用，请用 jiedafuliao@gmail.com 登录');render()}
+  else if(u){localStorage.setItem('jieda_cloud_ses',JSON.stringify({email:u.email,uid:u.uid}));render();await cloudSync(true)}
  }catch(e){cloudStatus('登录失败：'+e.message);alert('登录失败：'+e.message+'\n确认已启用 Google 登录，且授权域名里有 jiedafuliao-cpu.github.io')}}
 async function cloudLogout(){try{if(fb())await firebase.auth().signOut()}catch(e){}
  localStorage.removeItem('jieda_cloud_ses');cloudStatus('已退出，数据还在手机里');render()}
