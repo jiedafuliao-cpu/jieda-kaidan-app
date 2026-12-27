@@ -46,7 +46,11 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:1.5px 
 body.slipfull .top,body.slipfull .foot,body.slipfull .nav{display:none}
 body.slipfull{padding-bottom:0;background:#fff}body.slipfull .slip{height:auto;min-height:0}
 body.slipfull .slip{overflow:visible}
-@media print{body{padding:0;background:#fff}.top,.foot,.nav,.sheet{display:none!important}.slip{padding:0}}
+@page{size:A4 landscape;margin:8mm}
+@media print{body{padding:0;background:#fff}.top,.foot,.nav,.sheet,.card{display:none!important}
+.slip{padding:0;width:100%;font-size:13pt}.slip h2{font-size:26pt}.slip h3{font-size:18pt}
+.slip table{font-size:12.5pt}.slip td,.slip th{padding:6pt 3pt}
+.slip .meta{font-size:12pt}.slip .footinfo{font-size:11.5pt;margin-top:10pt}}
 
 </style></head><body><div id="app"></div>
 <div class="sheet" id="sheet"><div class="box" id="sheetbox"></div></div>
@@ -98,7 +102,7 @@ function deleteParty(){const name=editPartyName;if(name==='散')return alert('�
  DB[partyKind]=DB[partyKind].filter(c=>c.name!==name);save();closeSheet();render()}
 
 function no(p){DB.seq[p]=(DB.seq[p]||0)+1;save();return p+today().replaceAll('-','')+String(DB.seq[p]).padStart(4,'0')}
-const APP_VER='v10-20261228';
+const APP_VER='v11-20261228';
 function topBar(t,back,extra=''){return `<div class="top">${back?`<span class="back" onclick="go('${back}')">‹</span>`:''}<span>${t}</span><span style="font-size:11px;opacity:.85">${APP_VER}</span><span class="sp"></span>${extra}</div>`}
 function nav(){const n=[['home','买卖','▦'],['data','数据','▥'],['docs','单据','▤'],['me','我的','☺']];
  return `<div class="nav">${n.map(x=>`<div class="${view===x[0]?'on':''}" onclick="go('${x[0]}')">${x[2]}<br>${x[1]}</div>`).join('')}</div>`}
@@ -318,7 +322,7 @@ function slipHtml(o){const s=DB.settings,amt=ordAmt(o),isP=curKind==='purchase',
  <div class="footinfo"><span>订货电话：${esc(s.phone)}<br>订货QQ：${esc(s.qq)}<br>订货地址：${esc(s.addr)}</span><span style="text-align:right">制单人：${esc(s.maker)}<br>收货人（签字）：</span></div></div>`}
 function docDetail(){const o=curOrder,isP=curKind==='purchase',pays=ensurePayments(o);$('#app').innerHTML=topBar((isP?'采购':'销售')+'单详情','docs','<button onclick="shareDoc()">…</button>')+slipHtml(o)
  +(pays.length?`<div class="card"><b>${isP?'付款':'收款'}记录 ${pays.length}条</b>${pays.map((p,i)=>`<div class="row" style="padding:10px 0"><span style="flex:1">${esc(p.date)} · ${esc(p.account)} · ${esc(p.sk)}${p.note?' · '+esc(p.note):''}</span><b>${money(p.amt)}</b><span class="red" onclick="delPayment(${i})" style="cursor:pointer">删除</span></div>`).join('')}</div>`:'')+`
- <div class="foot" style="overflow:auto"><button class="btn gr" onclick="collectForm()">${isP?'付款':'收款'}</button><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button><button class="btn w" onclick="printSlip()">打印</button><button class="btn w" onclick="landSlip()">横屏看单</button></div>`+nav()}
+ <div class="foot" style="overflow:auto"><button class="btn gr" onclick="collectForm()">${isP?'付款':'收款'}</button><button class="btn" onclick="editOrder()">✎ 修改单据</button><button class="btn r" onclick="delOrder()">删除</button><button class="btn w" onclick="copyOrder()">复制新增</button>${isP?'':`<button class="btn w" onclick="alert('已一键送货')">一键送货</button><button class="btn gr" onclick="makeReturn()">生成退货单</button>`}<button class="btn" onclick="saveSlipImage()">保存图片</button><button class="btn" onclick="saveSlipImage(true)">A4图片</button><button class="btn g" onclick="shareSlipImage()">发微信</button><button class="btn w" onclick="printSlip()">A4打印/PDF</button><button class="btn w" onclick="landSlip()">横屏看单</button></div>`+nav()}
 
 async function landSlip(){document.body.classList.add('slipfull');scrollTo(0,0);
  try{await document.documentElement.requestFullscreen()}catch(e){}
@@ -327,21 +331,23 @@ function exitLand(){if(!document.body.classList.contains('slipfull'))return;
  document.body.classList.remove('slipfull');
  try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}}
-function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length,pays=ensurePayments(o);
+function slipCanvas(o,a4){const isP=curKind==='purchase',W=a4?1754:1920,k=W/1920,rows=o.items.length,pays=ensurePayments(o);
  // 宽度铺满、高度按内容自然：固定清楚行高，不拉伸到全屏
- const totalRows=rows+2+2+1+Math.max(1,pays.length),headH=216,footH=118,gap=0;
- const rh=64;
- const H=headH+totalRows*rh+gap+footH,sc=1.5;
+ const totalRows=rows+2+2+1+Math.max(1,pays.length),headH=Math.round(216*k),footH=Math.round(118*k),gap=0;
+ // A4横版 297x210mm：逻辑1754x1240，输出3508x2480(300dpi)；行高自动分配铺满整页，产品多自动缩小
+ let rh=Math.round(64*k),H=headH+totalRows*rh+gap+footH;
+ if(a4){H=1240;rh=Math.floor((H-headH-footH)/totalRows);if(rh<30)rh=30;if(headH+totalRows*rh+footH>H)H=headH+totalRows*rh+footH}
+ const sc=a4?2:1.5;
  const cv=document.createElement('canvas');cv.width=W*sc;cv.height=H*sc;const x=cv.getContext('2d');x.scale(sc,sc);
- x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=2;
- const fs=Math.round(rh*0.44);
- if(DB.settings.qr){const qi=new Image();qi.src=DB.settings.qr;if(qi.complete&&qi.naturalWidth)x.drawImage(qi,W-176,14,140,140)}
- x.textAlign='center';x.font='bold 66px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,74);
- x.font='600 46px sans-serif';x.fillText(isP?'采购单':'销售单',W/2,132);
- x.font='34px sans-serif';x.textAlign='left';
- x.fillText('NO.'+o.no,36,182);x.fillText((isP?'供应商：':'客户：')+o.cust,560,182);
- x.textAlign='right';x.fillText((isP?'采购日期：':'销售日期：')+o.date,W-36,182);x.textAlign='left';
- const M=36,cols=[M,150,520,760,880,1080,1240,1500,W-M],heads=['编号','产品','规格型号','单位','总数量','单价','金额','备注'];
+ x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#111';x.strokeStyle='#333';x.lineWidth=Math.max(1.5,2*k);
+ const fs=Math.round(Math.min(rh*0.44,52*k));
+ if(DB.settings.qr){const qi=new Image();qi.src=DB.settings.qr;if(qi.complete&&qi.naturalWidth)x.drawImage(qi,W-176*k,14*k,140*k,140*k)}
+ x.textAlign='center';x.font='bold '+Math.round(66*k)+'px sans-serif';x.fillText(DB.settings.shop||'杰达辅料',W/2,74*k);
+ x.font='600 '+Math.round(46*k)+'px sans-serif';x.fillText(isP?'采购单':'销售单',W/2,132*k);
+ x.font=Math.round(34*k)+'px sans-serif';x.textAlign='left';
+ x.fillText('NO.'+o.no,36*k,182*k);x.fillText((isP?'供应商：':'客户：')+o.cust,560*k,182*k);
+ x.textAlign='right';x.fillText((isP?'采购日期：':'销售日期：')+o.date,W-36*k,182*k);x.textAlign='left';
+ const M=Math.round(36*k),cols=[M,150,520,760,880,1080,1240,1500,1884].map(v=>Math.round(v*k)),heads=['编号','产品','规格型号','单位','总数量','单价','金额','备注'];
  let y=headH;
  const cell=(txt,cx,cy,w,bold)=>{x.strokeRect(cx,cy,w,rh);let f=fs;x.font=(bold?'bold ':'')+f+'px sans-serif';x.textAlign='center';
   let t=String(txt??'');while(f>18&&x.measureText(t).width>w-14){f-=2;x.font=(bold?'bold ':'')+f+'px sans-serif'}
@@ -353,34 +359,34 @@ function slipCanvas(o){const isP=curKind==='purchase',W=1920,rows=o.items.length
  const amt=ordAmt(o),totQty=o.items.reduce((a,i)=>a+Number(i.qty||0),0);
  ['','合计','','',totQty,'',amt.toFixed(2),''].forEach((v,j)=>cell(v,cols[j],y,cols[j+1]-cols[j],true));y+=rh;
  const cs=partyStats(curKind,o.cust,o),unpaid=(amt-o.paid).toFixed(2);
- const sc2=[M,498,960,1422,W-M];
+ const sc2=[36,498,960,1422,1884].map(v=>Math.round(v*k));
  const srow=(a,b,c,d,boldD)=>{[a,b,c,d].forEach((v,j)=>{if(j%2===0){x.fillStyle='#f2f6ff';x.fillRect(sc2[j],y,sc2[j+1]-sc2[j],rh);x.fillStyle='#111'}cell(v,sc2[j],y,sc2[j+1]-sc2[j],j%2===0||(boldD&&j===3))});y+=rh};
  srow((isP?'进货':'送货')+'金额',amt.toFixed(2),'合计金额',cnMoney(amt)+' '+amt.toFixed(2),true);
- const c2=[M,336,730,1124,1518,W-M];
+ const c2=[36,336,730,1124,1518,1884].map(v=>Math.round(v*k));
  [(isP?'付款':'收款')+'记录','已'+(isP?'付':'收')+'款：'+(o.paid||0).toFixed(2),'未'+(isP?'付':'收')+'款：'+unpaid,
   '上期'+(isP?'应付':'欠款')+'：'+cs.priorDebt.toFixed(2),'累计'+(isP?'应付':'欠款')+'：'+cs.totalDebt.toFixed(2)]
   .forEach((v,j)=>{if(j===0){x.fillStyle='#f2f6ff';x.fillRect(c2[j],y,c2[j+1]-c2[j],rh);x.fillStyle='#111'}cell(v,c2[j],y,c2[j+1]-c2[j],j===0||j===4)});y+=rh;
- const c3=[M,412,750,1126,1502,W-M];
+ const c3=[36,412,750,1126,1502,1884].map(v=>Math.round(v*k));
  headRow([(isP?'付款':'收款')+'日期',(isP?'付款':'收款')+'账户',(isP?'付款':'收款')+'金额','备注',(isP?'付款':'收款')+'单号'],c3);
  if(pays.length)pays.forEach(p=>{[p.date||'',p.account||'',(p.amt||0).toFixed(2),p.note||'',p.sk||'']
   .forEach((v,j)=>cell(v,c3[j],y,c3[j+1]-c3[j]));y+=rh});
  else{cell('暂无'+(isP?'付款':'收款')+'记录',M,y,W-2*M);y+=rh}
- const st=DB.settings;x.font='32px sans-serif';y+=52;
+ const st=DB.settings;x.font=Math.round(32*k)+'px sans-serif';y+=Math.round(52*k);
  x.fillText('订货电话：'+(st.phone||'')+'   订货QQ：'+(st.qq||''),M,y);
- x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-M,y);x.textAlign='left';y+=46;
+ x.textAlign='right';x.fillText('制单人：'+(st.maker||''),W-M,y);x.textAlign='left';y+=Math.round(46*k);
  x.fillText('订货地址：'+(st.addr||''),M,y);
  x.textAlign='right';x.fillText('收货人（签字）：',W-M,y);x.textAlign='left';
  return cv}
-function showSlipImg(url,o){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
- <div class="row"><b style="flex:1">销售单图片</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
+function showSlipImg(url,o,a4){$('#sheet').style.display='block';$('#sheetbox').innerHTML=`
+ <div class="row"><b style="flex:1">${a4?'A4横版销售单图片（297×210mm）':'销售单图片'}</b><span onclick="closeSheet()" style="font-size:22px;cursor:pointer">×</span></div>
  <div style="padding:12px;text-align:center"><img src="${url}" style="width:100%;height:auto;display:block;border:1px solid #ddd">
  <p class="mut">长按图片可保存到相册；也可点下面下载/发微信</p></div>
- <div class="foot" style="bottom:0"><a class="btn" style="flex:1;text-align:center;text-decoration:none" href="${url}" download="销售单-${o.no}.png">下载PNG</a>
+ <div class="foot" style="bottom:0"><a class="btn" style="flex:1;text-align:center;text-decoration:none" href="${url}" download="${a4?'A4销售单-':'销售单-'}${o.no}.png">下载PNG</a>
  <button class="btn g" style="flex:1" onclick="shareSlipImage()">发微信/分享</button></div>`}
-function saveSlipImage(){const o=curOrder;const cv=slipCanvas(o);
- if(cv.toBlob)cv.toBlob(b=>{const url=URL.createObjectURL(b);showSlipImg(url,o);
-  const a=document.createElement('a');a.href=url;a.download='销售单-'+o.no+'.png';document.body.appendChild(a);a.click();a.remove()},'image/png');
- else showSlipImg(cv.toDataURL('image/png'),o)}
+function saveSlipImage(a4){const o=curOrder;const cv=slipCanvas(o,a4);
+ if(cv.toBlob)cv.toBlob(b=>{const url=URL.createObjectURL(b);showSlipImg(url,o,a4);
+  const a=document.createElement('a');a.href=url;a.download=(a4?'A4销售单-':'销售单-')+o.no+'.png';document.body.appendChild(a);a.click();a.remove()},'image/png');
+ else showSlipImg(cv.toDataURL('image/png'),o,a4)}
 async function shareSlipImage(){const o=curOrder;const cv=slipCanvas(o);
  const blob=await new Promise(r=>cv.toBlob?cv.toBlob(r,'image/png'):r(null));
  if(blob&&navigator.share){const f=new File([blob],'销售单-'+o.no+'.png',{type:'image/png'});
@@ -581,6 +587,6 @@ window.addEventListener('online',()=>cloudQueue());
 render();
 if(cloudCfg().apiKey)fb();
 async function forceUpdate(){try{if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}}catch(e){}location.replace(location.pathname+'?v='+Date.now())}
-if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=10').then(r=>r.update()).catch(()=>{})}
+if('serviceWorker' in navigator){let _re=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_re)return;_re=true;location.reload()});navigator.serviceWorker.register('sw.js?v=11').then(r=>r.update()).catch(()=>{})}
 </script>
 </body></html>
